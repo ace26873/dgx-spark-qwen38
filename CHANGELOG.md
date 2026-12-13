@@ -15,6 +15,15 @@ tool round), so `tests/fixtures/client-shapes.json` gains no shape. Both binarie
 binaries themselves), which carries the Brotli CVE-2026-111497 fix: already covered on 2.4.3, still covered on
 2.5.1.
 
+Proven before the release: the two digests were read on the GitHub API and re-computed on the downloaded files
+themselves (arm64 and x64 both match). The request shapes of 2.5.1 and 2.4.3 were captured side by side on the
+reference box on 2026-12-13, through the same relay in front of the proxy, against the lane that served
+(qwen4-35b-a3b): identical, so no new shape in the fixture, and `lane-templates-check.py` renders all of them
+through every text lane's template (728 renders, 0 refusals). 40 s of `opencode serve` on 2.5.1 opened zero
+non-loopback connection for its process, as 2.4.3 did. tests-touches saw 316 files and no failure on this tree;
+the release CI ran the suite twice on it, the grouped pass 57 ok, 0 failures and the one-process pass ok, no step
+skipped.
+
 ## v1.66.3 (2026-12-12): two checks that could fail at random now wait for what they read
 
 - The test that closes a streaming request mid-flight read the proxy's log the instant the engine saw the close. Under
