@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.67.0 (2026-12-13): opencode 2.5.1, the pin of the Agent view and the oc launcher
+
+The OpenCode 2 pin moves from 2.4.3 to 2.5.1, both GitHub release assets: `OPENCODE2_VERSION` and its arm64
+digest in `install.sh` (a version without its checksum is refused, as since 1.x), the x64 digest of the same
+release added for the CI bench (`dashboard/tests/agent-bench.mjs`). Checked at the sources before pinning: in
+`packages/core`, the constants and formulas this repo reads are unchanged between the two tags (files compared at
+both): `calculateCeiling`, `RESERVE_SHARE` 15 % and `RESERVE_MIN` 16,000 in `session/compaction.ts`, `outputLimit`
+and `WINDOW_HEADROOM` 1 % in `session/model-request.ts`, and `util/token.ts` byte-identical (the
+4-characters-a-token estimate), so every limit and compaction point this repo writes for the
+lanes is unchanged by the bump. The request shapes were captured again on the reference box, through the same
+relay in front of the proxy, 2.4.3 and 2.5.1 side by side on 2026-12-13: identical (`["system","user"]`, then the
+tool round), so `tests/fixtures/client-shapes.json` gains no shape. Both binaries embed Bun 1.4.4 (read in the
+binaries themselves), which carries the Brotli CVE-2026-111497 fix: already covered on 2.4.3, still covered on
+2.5.1.
+
 ## v1.66.3 (2026-12-12): two checks that could fail at random now wait for what they read
 
 - The test that closes a streaming request mid-flight read the proxy's log the instant the engine saw the close. Under

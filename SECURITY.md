@@ -31,7 +31,8 @@ no request of a session goes to opencode.ai until you pick one of its models; a 
 on one of them sends its prompts there, and whatever its agent reads. Measured on
 OpenCode 2.3.2 (2026-11-25): its server opened no connection off the box in the first 40
 seconds after it started, with or without those models listed, and on 2.4.3 (2026-12-01) the
-same with them listed. `"disabled_providers": ["opencode"]` in
+same with them listed, and on 2.5.1 (2026-12-13, the new pin) the same again: 40 s of its
+`serve`, connections of its process only, zero non-loopback peer. `"disabled_providers": ["opencode"]` in
 `~/.config/opencode/opencode.json` keeps them out, and no install touches it
 (docs/opencode.md).
 

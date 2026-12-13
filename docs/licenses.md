@@ -171,7 +171,7 @@ The MiniMax H3 conditions, read in its LICENSE on 2026-12-01:
 |---|---|---|
 | aleph-alpha-inference 1.0.0 (the Kolibri lane's vLLM plugin, from PyPI) | Apache 2.0 (PyPI metadata) | Yes, no condition |
 | b12x 1.5.1 (NVIDIA's kernels, from PyPI) | Apache 2.0 (PyPI metadata) | Yes, no condition |
-| opencode 2.4.3 (the Agent view's client), and 1.19.6 where a box asks for OpenCode 1 (`--opencode 1`) | MIT ([anomalyco/opencode](https://github.com/anomalyco/opencode), formerly sst/opencode) | Yes, no condition |
+| opencode 2.5.1 (the Agent view's client), and 1.19.6 where a box asks for OpenCode 1 (`--opencode 1`) | MIT ([anomalyco/opencode](https://github.com/anomalyco/opencode), formerly sst/opencode) | Yes, no condition |
 | FlashInfer 0.7.2, its cubin and JIT-cache wheels (the MiniMax-H3-Image lane's runtime, from its GitHub release) | Apache 2.0 ([flashinfer-ai/flashinfer](https://github.com/flashinfer-ai/flashinfer)) | Yes, no condition |
 | blake3 1.0.11 (the MiniMax-H3-Image lane's runtime) | CC0 1.0 or Apache 2.0 (PyPI metadata) | Yes, no condition |
 | pypdfium2 5.15.2, its wheel for aarch64 (the OCR lane's PDF reader, from PyPI), and the PDFium it ships (build 159.0.8149) | pypdfium2: Apache 2.0 or BSD 3-Clause; PDFium: BSD 3-Clause; the libraries PDFium is built with (FreeType, HarfBuzz, ICU, libjpeg-turbo, OpenJPEG, libpng, libtiff, Little CMS, zlib, Abseil and others) under their own permissive licenses, each file in the wheel's `dist-info/licenses` | Yes, no condition |

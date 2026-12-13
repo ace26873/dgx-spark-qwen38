@@ -564,13 +564,13 @@ OPENCODE_PIN="${OPENCODE_PIN:-1}"
 # last), the health probe must be GET /api/info (every unknown path, /global/health
 # included, answers the HTML page in 200 - issue #55704); and /api/config, /api/provider
 # and /api/model answer with {file:...} resolved, the key in clear, which the Agent
-# relay scrubs before the browser sees it. The pin is 2.4.3 (GitHub's digest of its arm64
-# asset, read on the API and from the file itself the 2026-12-01), every fact above measured
-# again on it beside 2.3.2, in the same sandbox (docs/opencode.md).
+# relay scrubs before the browser sees it. The pin is 2.5.1 (GitHub's digest of its arm64
+# asset, read on the API and from the downloaded file itself the 2026-12-13), every fact above
+# measured again on it beside 2.4.3, in the same sandbox (docs/opencode.md).
 _ENV_OPENCODE2_VERSION="${OPENCODE2_VERSION:-}"
 _ENV_OPENCODE2_SHA256="${OPENCODE2_SHA256:-}"
-OPENCODE2_VERSION="${OPENCODE2_VERSION:-2.4.3}"
-OPENCODE2_SHA256="${OPENCODE2_SHA256:-6c7390a391917b0c241a1530b2efb40ac7255d9a2c49dd363f5c7dc8178adaeb}"
+OPENCODE2_VERSION="${OPENCODE2_VERSION:-2.5.1}"
+OPENCODE2_SHA256="${OPENCODE2_SHA256:-6afc1b953127381518082622e338aec53d4f11f4840d99c3123e3b8845f23372}"
 PORT="${PORT:-30000}"
 HF_CACHE="${HF_CACHE:-$HOME/.cache/huggingface}"
 CONFIG_DIR="$HOME/.config/qwen38"

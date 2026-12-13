@@ -3,7 +3,7 @@
 as high as possible, never at 600,000 or 700,000).
 
 OpenCode 2 compacts at I - max(15 % of I, 16,000), I = min(limit.input, limit.context), and bounds each answer itself by
-limit.context (session/compaction.ts and session/model-request.ts of 2.4.3). The lane's pair, 823,000 for both, the one
+limit.context (session/compaction.ts and session/model-request.ts of 2.5.1). The lane's pair, 823,000 for both, the one
 opencode 1.x needs, put that point at 699,550. On a box that serves OpenCode 2 the lane's limits carry limit.context 1 %
 under the window and limit.input the compaction's (oc-fit-limits.py, v2_limits): the point at 827,050. Every tool that
 writes them writes the same, and every client that asks its whole answer on top of a prompt (Claude Code, pi) keeps the
@@ -55,7 +55,7 @@ def tmpdir(test):
 
 
 class TheRule(unittest.TestCase):
-    """OpenCode 2.4.3's own constants and formulas, as this repo reads them."""
+    """OpenCode 2.5.1's own constants and formulas, as this repo reads them."""
 
     def test_opencode_2s_ceiling(self):
         self.assertEqual((FIT.V2_RESERVE_SHARE, FIT.V2_RESERVE_MIN, FIT.V2_HEADROOM), (0.15, 16_000, 0.01))

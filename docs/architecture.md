@@ -50,7 +50,7 @@ ATH-MaaS's **OvisOCR3**, which reads PDFs, scans and photos beside the lane that
 the CPU (Qwen3-ASR hears 30 languages, Kokoro speaks seven), and a **System One** endpoint that answers with calibrated
 probabilities instead of text.
 
-Whatever the target, you get the same surface: an **OpenAI-compatible API** and the Anthropic protocol on port 30001 for every text lane, through a keepalive proxy built for agent CLIs (the engine itself answers on `127.0.0.1:30000`, on the box only), and **[opencode](https://opencode.ai) works out of the box** (the installer writes a ready-to-use provider config; the chat template ships pre-patched for agentic clients; OpenCode 2 is the default since v1.56.0 (2.4.3 since v1.60.0), `./install.sh --opencode 1` stays on or goes back to 1.19.6, [opencode.md](opencode.md)). The stack is built to grow: more targets, engines and drafters will slot into the same switch surface.
+Whatever the target, you get the same surface: an **OpenAI-compatible API** and the Anthropic protocol on port 30001 for every text lane, through a keepalive proxy built for agent CLIs (the engine itself answers on `127.0.0.1:30000`, on the box only), and **[opencode](https://opencode.ai) works out of the box** (the installer writes a ready-to-use provider config; the chat template ships pre-patched for agentic clients; OpenCode 2 is the default since v1.56.0 (2.5.1 since v1.67.0), `./install.sh --opencode 1` stays on or goes back to 1.19.6, [opencode.md](opencode.md)). The stack is built to grow: more targets, engines and drafters will slot into the same switch surface.
 
 ## The parts, and how they talk
 

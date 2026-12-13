@@ -2883,7 +2883,7 @@ def fit_verdict(ctx: int, outp: int, usable: int, prompt_cap: int, window: int =
 
     Under the v2 shape (limit.context 1 % under the window, limit.input below it: oc-fit-limits.py, v2_limits) on a box
     that serves OpenCode 2, the prompt reaches its compaction point plus one worst step, and no request it sends passes
-    limit.context, each answer bounded by limit.output too, its compaction request's as well (opencode 2.4.3,
+    limit.context, each answer bounded by limit.output too, its compaction request's as well (opencode 2.5.1,
     model-request.ts outputLimit): the largest is min(prompt + output, limit.context), `request`; `prompt` says the first.
     opencode 1.x compacts on limit.input whatever the shape: the rule below reads it.
     """
