@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.68.1 (2026-12-14): a lane whose runtime was never built no longer claims one moved
+
+An update of the image, MiniMax-H3-Image or video lane says what its new unit lacks, one line each, and waits for the
+lane's Load when its SGLang wheel moved. It read the lane's `sglang-wheel` note, the file the installer writes when it
+builds the venv, without asking whether that note exists: a lane whose venv was made but whose runtime was not
+built, a prepare stopped before its pip step as on the reference box, was announced as
+`runtime sglang[diffusion] 0.5.21 (it runs )`, an empty parenthetical that reads as nonsense, and its new unit waited
+for a move that never happened. Seen on the reference box on
+2026-12-14: a prepare stopped after 47 s left a venv holding pip alone, and the cockpit showed that line in the
+pending banner of the Qwen-Image 2.1 lane.
+
+No note now means no recorded runtime moved: nothing is said of the wheel, the new unit goes in place when nothing
+else is missing, and the lane's Load builds its runtime at the pins the run reads (its installer installs again when
+sglang does not import or the note differs). A venv that holds sglang but lost its note is the one case this does not
+see, and a lane that served had a completed build, hence a note. The SGLang source line keeps its own say when its own
+note exists. A wheel note that is there and differs is announced as before.
+
+Proven before the release: one new test, the same file failing on the installed tree with exactly one failure and
+that string (`runtime sglang[diffusion] 0.5.22 (it runs )` where nothing is expected), passing on the fixed tree
+(33 tests). The neighbouring lane-on-demand tests pass with it (78 tests together).
+
+What an update does: the installer runs again and the waiting unit's banner loses that line; the serving lane keeps
+running, as usual.
+
 ## v1.68.0 (2026-12-14): unit files are read as systemd reads them, and a Qwen4 request keeps its text
 
 Two fixes found in review. Both are latent on a clean install and reachable after an operator edit.
