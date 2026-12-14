@@ -1,5 +1,58 @@
 # Changelog
 
+## v1.68.0 (2026-12-14): unit files are read as systemd reads them, and a Qwen4 request keeps its text
+
+Two fixes found in review. Both are latent on a clean install and reachable after an operator edit.
+
+**The cockpit's unit readers.** The readers that ask an installed unit what it passes each answered in
+their own way, and each took a comment for a directive: systemd.unit(5) says a line whose first
+non-blank character is # or ; is a comment. The image and video flag readers skipped # only.
+`ocr_view.unit_port` kept the last `--port` in the whole text, so a trailing comment won.
+`embed_unit_model` and `embed_unit_files` searched the whole text, so a comment block above the real
+line won: Preparation reported a prepared lane as unprepared, and Load downloaded a model already on
+disk. `transcribe_flag`, `speech_flags`, `llamacpp_window`, `tensorfold_window`, `unit_target`,
+`pending_target`, `engine_table`, `lane_startable` and `video_variant` filtered # only. `embed_port`
+raised `KeyError` out of `BESIDE_PORTS` for an unknown unit whose file cannot be read. One helper,
+`_real_unit_lines`, now gives the lines systemd reads and every one of them uses it; `ocr_view`, a
+module of its own, applies the same two forms. The image flag readers also fall back instead of
+raising `IndexError` when a flag is left with no value, as the video twin has since 2026-09-29.
+
+**The Qwen4 native placeholder.** SGLang's Qwen-VL processor decodes the prompt and counts the image
+placeholders with its own regex, so the placeholder the chat template wrote and the same characters
+in a message's text are one text: a request carrying media and `<|image_pad|>` in its text was
+refused with "Prompt has 2 image placeholders but 1 image inputs were provided"
+([sgl-project/sglang#57308](https://github.com/sgl-project/sglang/issues/57308)). The proxy now
+escapes the "<" of every `<|image_pad|>` and `<|video_pad|>` in such a request's text with a
+zero-width space, on the SGLang Qwen4 lane alone, on `/v1/chat/completions`, `/v1/messages` and
+`/v1/responses`, only when the body carries media. The lane's facts are read before the gate when
+the pool has none, so the first request after a start or a switch is escaped too. Text-only
+requests, other lanes and routes go as they came, byte for byte. The 27B and the flash lane read
+images through the same processor: the escape stays scoped to the Qwen4 lane for now, and
+`docs/upstream.md` says so and names the follow-up.
+
+Proven before the release:
+
+- Unit readers: 15 new tests. The same file fails on the installed tree with 13 failures and 1
+  error, and passes on the fixed one with 15 OK. Mutation: dropping ; from the helper fails the
+  eight ; assertions, dropping the join in `embed_unit_model` and `embed_unit_files` fails both
+  comment tests, dropping ; from `ocr_view` fails the trailing ; test. The reference box's real
+  unit files still read 30020, 30026, 30028, 30030, 30032, 30036 and the pplx-embed repository.
+- Placeholder: 16 tests, failing on the old code. The three arms of the issue: 200/200/200, where
+  the image and the placeholder together were a 400 before. `/v1/responses` with an `input_image`,
+  a video alone and the `\u003c` escape: 400/400/400 before, 200/200/200 after. Claude Code and
+  opencode, each with an image and the placeholder in the prompt, both served.
+- Every test file on the box, each on its own: 386 files, 0 with a problem. The one-process pass:
+  4578 tests, no failure. GitHub CI on both branches and on main: every job green (static, suite,
+  single, cockpit, coverage, coverage-cockpit, fuzz).
+- Matrix, clients x lanes: stock (qwen3.8-27b), flash-local (qwen3.8-flash-next-fp4), ornith-122b and
+  kolibri-1 each served the eight clients (Claude Code, opencode, Hermes, pi, the Python SDK, fetch in Node and
+  in Bun, LiteLLM): 32 cells, all OK. The flash lane was not tested: its image is not on the reference box (a
+  lane installed on demand) and the switch refused it before any client ran. The run stopped after kolibri, on
+  the maintainer's call, the lanes before it all green.
+
+What an update does: the keepalive proxy restarts (the Qwen4 escape), the cockpit restarts (the
+readers); the serving lane keeps running until its next Load, as usual.
+
 ## v1.67.0 (2026-12-13): opencode 2.5.1, the pin of the Agent view and the oc launcher
 
 The OpenCode 2 pin moves from 2.4.3 to 2.5.1, both GitHub release assets: `OPENCODE2_VERSION` and its arm64
