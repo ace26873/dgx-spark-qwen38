@@ -2359,7 +2359,13 @@ side_runtime_waits(){  # $1 lane: prints the runtime lines the lane's update lac
   if [ -n "$_l" ]; then eval "$_l"; pin="$PIN"; fi
   unset _l WHEEL PIN
   had="$(cat "$dir/sglang-wheel" 2>/dev/null || true)"
-  [ -z "$wheel" ] || [ "$had" = "$wheel" ] || lacks="runtime sglang[diffusion] $wheel (it runs $had)"
+  # No wheel note (absent or empty): the installer did not finish this venv, or a prepare that would have was stopped
+  # before its pip step (the reference box on 2026-12-14: a prepare stopped after 47 s left a venv with pip alone).
+  # No recorded runtime moved, and the lane's Load builds one at the pins this run reads (install-image.sh installs
+  # again when sglang does not import or the note differs); saying "(it runs )" claimed a move that never happened
+  # and hid the real state. A venv that holds sglang but lost its note is the one case this does not see: a lane that
+  # served had a completed build, hence a note. The source line below still speaks when its own note exists.
+  [ -z "$wheel" ] || [ -z "$had" ] || [ "$had" = "$wheel" ] || lacks="runtime sglang[diffusion] $wheel (it runs $had)"
   if [ -n "$pin" ] && [ -f "$dir/sglang-source" ] && [ "$(cat "$dir/sglang-source")" != "$pin" ]; then
     lacks="${lacks:+$lacks$'\n'}runtime SGLang source ${pin:0:12}"
   fi

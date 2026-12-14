@@ -121,7 +121,8 @@ class ARuntimeThatMovesWaitsToo(unittest.TestCase):
             (ldir / "venv" / "bin" / "python").chmod(0o755)
         else:
             ldir.mkdir()
-        (ldir / "sglang-wheel").write_text(note + "\n")
+        if note is not None:
+            (ldir / "sglang-wheel").write_text(note + "\n")
         if source:
             (ldir / "sglang-source").write_text(source + "\n")
         script = (f'set -euo pipefail\nREPO_DIR="{repo}"; CONFIG_DIR="{cfg}"\nside_lane_dir(){{ echo "{lanes}/$1"; }}\n'
@@ -165,6 +166,14 @@ class ARuntimeThatMovesWaitsToo(unittest.TestCase):
     def test_a_venv_not_built_and_a_text_lane_are_not_this_case(self):
         self.assertEqual(self.run_fn(venv=False), ("", False))
         self.assertEqual(self.run_fn(lane="kolibri"), ("", False))
+
+    def test_a_venv_with_no_wheel_note_says_nothing_of_the_runtime(self):
+        # The reference box on 2026-12-14: a prepare stopped after 47 s left a venv with pip alone and no
+        # sglang-wheel note; the update then said "runtime sglang[diffusion] 0.5.21 (it runs )", claiming a move
+        # that never happened. No note means no runtime to compare, and the lane's Load builds one at these pins.
+        self.assertEqual(self.run_fn(note=None), ("", False))
+        # the source line keeps its own say when its note exists
+        self.assertEqual(self.run_fn(note=None, source="d" * 40)[0], f"runtime SGLang source {'e' * 12}\n")
 
     def test_a_wheel_and_a_source_that_moved_are_one_line_each(self):
         self.assertEqual(self.run_fn(lane="image-h3", source="d" * 40)[0],
