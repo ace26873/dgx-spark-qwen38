@@ -86,13 +86,13 @@ it listens on 127.0.0.1 alone, whatever `ENGINE_BIND` says, and the proxy asks t
   on another disk).
 
 Measured on the reference box through the lane itself on 2026-12-17 (its unit started by the cockpit's Load, the
-requests sent through the proxy, the GPU clock capped at 2,000 MHz, every other lane stopped): ready 169 s after its
-start, its model read from a USB SSD; 9.5 GiB of memory available once ready and 4.3 GiB at the lowest, sampled every
-half second through its whole proof, under prompts of 518,269 tokens; 32.2 tok/s decoding one request (31.4 to 33.5),
-its first token in 0.47 to 0.50 s; 24 of 24 tool-call tasks on each of three passes; prompts of 204,660, 518,269 and
-518,207 tokens read at 1,653, 1,434 and 1,433 tok/s and their needles found, the next turn of the conversation of
-518,284 tokens answered from its reused KV, its first token in 0.89 s, and an image read after a conversation of 204,660
-tokens.
+requests sent through the proxy, the GPU clock capped at 2,000 MHz, every other lane stopped): ready 169 and 188 s after
+its start on two Loads, its model read from a USB SSD; 9.5 GiB of memory available once ready and 4.3 GiB at the lowest,
+sampled every half second through its whole proof, under prompts of 518,269 tokens; 32.2 tok/s decoding one request
+(31.4 to 33.5), its first token in 0.47 to 0.50 s; 24 of 24 tool-call tasks on each of three passes; prompts of 204,660,
+518,269 and 518,207 tokens read at 1,653, 1,434 and 1,433 tok/s and their needles found, the next turn of the
+conversation of 518,284 tokens answered from its reused KV, its first token in 0.89 s, and an image read after a
+conversation of 204,660 tokens.
 
 Proven before the release, on the reference box with this branch installed (`./install.sh`, no error) and the lane
 loaded by the cockpit:
@@ -108,6 +108,21 @@ loaded by the cockpit:
   shape Claude Code sends, replayed, comes back with its thinking block, and Claude Code keeps it.
 - The clients on the lane, as the matrix runs them: Claude Code, opencode, Hermes, pi, the Anthropic SDK, fetch from
   Node and from Bun, LiteLLM: 8 of 8.
+- The final branch installed over the version before (`./install.sh --no-start`, no error), the lane loaded by the
+  cockpit: the mark of its pins made at the install, the one its unit names; the speech lane's start refused with this
+  lane as the boot lane (its launcher's exit 78, no restart); with that mark set aside, the cockpit said the lane could
+  not start, and its Load made the mark again in 2 s from the records of its files' checks, none hashed again; a count
+  and Claude Code's request sent while it started held by the proxy and answered once it was ready, 184 and 185 s on;
+  the proxy restarted with the lane serving, Claude Code's request as its very first answered in 1.5 s, with its
+  reasoning; an image its engine would refuse, with 3.7 GiB held aside by the test, said in words in its place, the
+  conversation's code still read, and the next turn answered from its reused KV (64,955 tokens read from the cache); a
+  streamed prompt of 153,264 tokens its client left 15 s in: the proxy saw the client gone on a write 2.4 s later and
+  closed the engine's connection, the engine dropped the request at its next prefill chunk (32,768 tokens read), and its
+  `/metrics` said no request in flight 3.7 s after the client left; the cockpit's views with no banner.
+- Matrix, clients x lanes, on four text lanes: stock (qwen3.8-27b), qwen4-35b (qwen4-35b-a3b), qwen4-35b-fp8
+  (qwen4-35b-a3b-fp8) and deepseek-v41 (deepseek-v4.1-flash), each loaded as the cockpit's Load does, served the eight
+  clients (Claude Code, opencode, Hermes, pi, the Anthropic SDK for Python, fetch in Node and in Bun, LiteLLM): 32
+  cells, all OK.
 - Tests: the check of opencode's limits (`dashboard/tests/test_deepseek_cockpit.py`) fails on the old cockpit, which
   read "opencode asks for more than this engine can hold" on every view of the reference box with this lane loaded; the
   lane names the proxy takes from the units (`tests/test_proxy_pair.py`) failed on the old code for this lane's
