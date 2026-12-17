@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keepalive proxy in front of SGLang, vLLM, llama.cpp or TensorFold (v6.72). No content logging, and the only
+"""Keepalive proxy in front of SGLang, vLLM, llama.cpp, TensorFold or ds4-dfm-rs (v6.73). No content logging, and the only
 rewriting is of what an engine would refuse (role 4, and the translations below); two routes, POST /v1/systemone (role 5) and the
 operator's POST /proxy/stop (role 7), are answered here instead of relayed.
 
@@ -61,6 +61,18 @@ Ten roles, nothing else:
    lists every box's models (see "Two boxes behind one endpoint" below). A model both boxes serve is
    shared: a conversation stays on the box that holds its prefix, a new one goes to the box with the
    fewest requests in flight (v6.52, docs/pair.md).
+
+v6.73: the DeepSeek V4.1 Flash 1214 lane (beta), served by ds4-dfm-rs as deepseek-v4.1-flash, which names itself
+"ds4.c" on /v1/models (DS4_ENGINE): one of this box's lanes for a pair (LANE_NAMES), its unit one a request waits for
+while it starts (PROXY_HOLD_UNITS), its window the context_length its /v1/models gives. The engine closes a request whose
+client is gone (CLOSE_ABORTS) and has no count route: an Anthropic count is answered here (ds4_count_tokens). Its
+reasoning as a client means it (ds4_effort, ds4_reasoning: a level in chat_template_kwargs moved to the top, where ds4
+reads it; on when a chat request names none; Claude Code's adaptive thinking read as its level, and its thinking off
+as off). Its images as it reads them (ds4_images, ds4_refused): each image it would refuse, whose refusal would come
+back at every turn of the conversation (a format it does not read, past its size or its decoder's limits, or past what
+its memory admission takes beside the prompt), said to the model in words in its place, and the DeepSeek image token
+written as text escaped (ds4_image_token). A level or a switch of the client's own, and the reasoning a client sends
+back, go as they came.
 
 v6.72: a Qwen4 35B-A3B request on SGLang that carries media (an image, a video, or a responses input_image) and whose
 text spells the native placeholder (<|vision_start|><|image_pad|><|vision_end|>, or the bare <|image_pad|>, which an
@@ -1134,8 +1146,11 @@ QWEN_LLAMACPP_NAMES = frozenset({"qwen3.8-flash-next-unsloth"})
 # client and cancels its task (read in its server-context.cpp and server-queue.cpp, b12291, 2026-11-12), and TensorFold
 # (v6.71), whose wait for a generation cancels the engine's request once its client is gone (chat_generation.zig, at the
 # commit the TensorFold lanes' image is built from). Closing is their abort, and draining would keep a generation going for
-# nobody.
-CLOSE_ABORTS = frozenset({"vllm", "llamacpp", "tensorfold"})
+# nobody. ds4-dfm-rs (v6.73), which names itself "ds4.c" on /v1/models, its engine's name: its server watches each
+# request's socket while it prefills and decodes and cancels the request once the client is gone (disconnect_abort, on
+# unless DS4_SERVER_DISCONNECT_ABORT=0).
+DS4_ENGINE = "ds4.c"
+CLOSE_ABORTS = frozenset({"vllm", "llamacpp", "tensorfold", DS4_ENGINE})
 # Hard ceiling on one request body, in bytes (0 = none). The oversize guard
 # below measures prompt bodies once they are read; without a cap a lying or broken
 # Content-Length in the gigabytes is allocated before anything is counted,
@@ -1798,6 +1813,7 @@ _display_logged = _LoggedOnce()
 _unread_logged = _LoggedOnce()
 _schema_mend_logged = _LoggedOnce()
 _native_escaped_logged = _LoggedOnce()
+_ds4_image_logged = _LoggedOnce()
 
 
 def _prune_patterns(node, dropped, depth=0, abandoned=None):
@@ -1873,8 +1889,9 @@ SGLANG_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
 def route_reasoning_effort(body, path):
     """(the body to forward, the level moved or None, the level dropped or None). Untouched
-    on any doubt."""
-    if not body or not path.startswith("/v1/chat/completions"):
+    on any doubt, and on ds4-dfm-rs (v6.73), which takes the level at the top itself, off among
+    its names, and never reads chat_template_kwargs (ds4_effort)."""
+    if not body or not path.startswith("/v1/chat/completions") or _SERVED["engine"] == DS4_ENGINE:
         return body, None, None
     if b'"reasoning_effort"' not in body:
         return body, None, None         # hot path: one substring scan, no parse
@@ -1911,6 +1928,119 @@ def route_reasoning_effort(body, path):
         return body, None, None
 
 
+def ds4_effort(body, path):
+    """(the body to forward, the level moved or None). v6.73: ds4-dfm-rs reads a chat request's reasoning effort at its
+    top alone (reasoning_effort, an integer from 1 to 100 or a name: none and off turn the reasoning off, its format.rs)
+    and never reads chat_template_kwargs, where opencode's variants put the level on every lane of this box. A level
+    there moves to the top, unless the top names one already, which ds4 reads first; the copy goes. enable_thinking
+    there, or DeepSeek's own thinking, with no level anywhere becomes the switch ds4 reads at the top: false as none, true
+    as enable_thinking true
+    when the top says nothing of the reasoning (V4.1 reasons only when asked, at its high level then: the engine's
+    defaults, its ds4-server-rs.rs). Any other engine, route or shape, any doubt: the body goes as it came."""
+    if not body or _SERVED["engine"] != DS4_ENGINE or path.split("?", 1)[0] != "/v1/chat/completions":
+        return body, None
+    if b'"chat_template_kwargs"' not in body:
+        return body, None               # hot path: one substring scan, no parse
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, None
+    if not isinstance(j, dict) or not isinstance(j.get("chat_template_kwargs"), dict):
+        return body, None
+    kw = j["chat_template_kwargs"]
+    level = kw.pop("reasoning_effort", None)
+    switch, top = kw.get("enable_thinking"), j.get("reasoning_effort")
+    if not isinstance(switch, bool):
+        # DeepSeek's own switch there, as its template reads it on vLLM and SGLang: false was taken for no switch, and
+        # ds4_reasoning turned the reasoning on (found in review, 2026-12-17)
+        switch = kw.get("thinking")
+    if level is None and (top is not None or not isinstance(switch, bool)):
+        return body, None
+    if top is None and level is not None:
+        j["reasoning_effort"] = shown = level
+    elif top is None and switch is False:
+        j["reasoning_effort"] = shown = "none"
+    elif top is None and not any(k in j for k in ("enable_thinking", "think", "thinking")):
+        j["enable_thinking"] = True
+        shown = "enable_thinking true"
+    elif level is None:
+        return body, None
+    else:
+        shown = top                     # the top's level stays, the copy went
+    try:
+        return rewritten(j), shown
+    except Exception:
+        return body, None
+
+
+# v6.73: the levels and switches ds4-dfm-rs reads on its two routes (its format.rs and parse.rs): a request that names
+# one of them asked its reasoning, which goes as it came.
+DS4_CHAT_SWITCHES = ("reasoning_effort", "enable_thinking", "think")
+
+
+def ds4_reasoning(body, path):
+    """(the body to forward, what changed or None). v6.73: the reasoning a client asked, as ds4-dfm-rs reads it.
+    DeepSeek V4.1 reasons only when a request asks (the engine's defaults: thinking off, at its high level once on), and
+    its two parsers read the clients otherwise than they mean:
+    - on the chat route, a request that names no level and no switch (opencode without a variant, Hermes, pi, the
+      SDKs) gets reasoning_effort "high": the lane serves a reasoning model with its reasoning on unless asked off;
+    - Claude Code asks thinking {"type": "adaptive", "display": "omitted"} and output_config.effort high (2.1.345
+      through claude-local on this lane, captured on 2026-12-17), which ds4 reads as no switch, and a thinking field
+      keeps the effort from turning the reasoning on: a session that asked to think did not. The adaptive field goes:
+      the level the request names decides (none off, any other on), and with none named the reasoning is on, at high
+      (chat) or as thinking enabled (Messages);
+    - Claude Code with its thinking off (MAX_THINKING_TOKENS=0 or CLAUDE_CODE_DISABLE_THINKING=1, both captured the
+      same day) sends no thinking field and the effort still, which ds4 takes as a request to think: on the Messages
+      route, an effort with no thinking field gets thinking disabled, as the Messages API means it.
+    A level or a switch of the client's own goes as it came. Any other engine or route, any doubt: the body as it came."""
+    if not body or _SERVED["engine"] != DS4_ENGINE:
+        return body, None
+    route = path.split("?", 1)[0]
+    if route not in ("/v1/chat/completions", "/v1/messages"):
+        return body, None
+    if route == "/v1/messages" and b'"thinking"' not in body and b'"effort"' not in body \
+            and b'"reasoning_effort"' not in body:
+        return body, None               # hot path: nothing asked of the reasoning, off as the Messages API means it
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, None
+    if not isinstance(j, dict):
+        return body, None
+    think = j.get("thinking")
+    adaptive = isinstance(think, dict) and think.get("type") == "adaptive"
+    if "thinking" in j and not adaptive:
+        return body, None               # enabled, disabled, or a form ds4 reads its own way: the client's switch
+    if route == "/v1/chat/completions":
+        named = any(k in j for k in DS4_CHAT_SWITCHES)
+        if named and not adaptive:
+            return body, None           # the client's own level or switch
+        j.pop("thinking", None)
+        if not named:
+            j["reasoning_effort"] = "high"
+        done = ("adaptive thinking: the level the request names decides" if named else
+                "adaptive thinking: on, at high" if adaptive else "on, at high: the request names no level")
+    else:
+        conf = j.get("output_config")
+        effort = conf.get("effort") if isinstance(conf, dict) else None
+        effort = j.get("reasoning_effort") if effort is None else effort
+        if adaptive and effort is not None:
+            del j["thinking"]
+            done = "adaptive thinking: the effort the request names decides"
+        elif adaptive:
+            j["thinking"] = {"type": "enabled"}
+            done = "adaptive thinking: on, at high"
+        elif effort is not None:
+            j["thinking"] = {"type": "disabled"}
+            done = "no thinking asked: off, which an effort alone would have turned on"
+        else:
+            return body, None
+    try:
+        return rewritten(j), done
+    except Exception:
+        return body, None
+
+
 # v6.62: the SGLang lanes whose template reads the reasoning effort itself, "none" included, by the name each serves
 # under: the Inkling 2 Mini lane (its chat_template.jinja at the pinned revision: none is 0.0, its lowest level, and no
 # enable_thinking anywhere). Its "none" made enable_thinking false lost the level, and the lane reasoned at its default.
@@ -1929,8 +2059,10 @@ def thinking_display(body, path):
     """(the body to forward, True when changed). v6.68: on an SGLang lane, a Messages request whose thinking asks to be
     displayed as "updates" asks no display, which is what Claude Code sends once it was refused. vLLM takes the value
     (0.34) or does not read the field (0.30 and before), and neither llama.cpp nor TensorFold reads it (its anthropic
-    translation takes thinking.type and budget_tokens alone): there, and on any doubt, the body goes as it came."""
-    if not body or path.split("?", 1)[0] not in MESSAGES_AND_COUNT or _SERVED["engine"] in ("vllm", "llamacpp", "tensorfold"):
+    translation takes thinking.type and budget_tokens alone), nor ds4-dfm-rs (v6.73, which reads thinking.type and
+    output_config): there, and on any doubt, the body goes as it came."""
+    if not body or path.split("?", 1)[0] not in MESSAGES_AND_COUNT or _SERVED["engine"] in ("vllm", "llamacpp", "tensorfold",
+                                                                                             DS4_ENGINE):
         return body, False
     if b'"updates"' not in body or b'"display"' not in body:
         return body, False              # hot path: two substring scans, no parse
@@ -2844,7 +2976,9 @@ def _media_tokens(block):
     Measured from the header when we can read it. When we cannot: the geometric
     ceiling if the block says it is an image (bounded, so guess upward), the flat
     budget otherwise (audio, video, documents: no bound to reason from)."""
-    fallback = (_image_ceiling() if block.get("type") in IMAGE_BLOCKS else
+    # v6.73: on ds4-dfm-rs, an image as its vision tower sizes it (ds4_plan), 1,024 tokens at most
+    ds4 = _SERVED["engine"] == DS4_ENGINE and block.get("type") in IMAGE_BLOCKS
+    fallback = (DS4_PLAN_MOST[2] if ds4 else _image_ceiling() if block.get("type") in IMAGE_BLOCKS else
                 _video_tokens() if block.get("type") in VIDEO_BLOCKS else TOKENS_PER_MEDIA)
     data = _media_payload(block)
     if not data:
@@ -2857,6 +2991,9 @@ def _media_tokens(block):
     dims = _image_dims(raw)
     if not dims:
         return fallback
+    if ds4:
+        plan = ds4_plan(*dims)
+        return plan[2] if plan else fallback
     return _image_tokens(*dims) or fallback
 
 
@@ -2902,6 +3039,30 @@ def _anthropic_for_count(j, media):
         req["messages"] = [{**m, "content": strip(m["content"])} if isinstance(m, dict) and "content" in m
                            else m for m in req["messages"]]
     return req
+
+
+# v6.73: ds4-dfm-rs serves no count route (/v1/messages, /v1/chat/completions, /v1/responses, /v1/completions, /v1/models,
+# /metrics, /v1/stats and /v1/batch, nothing else), so an Anthropic count on its lane is answered here from the body:
+# its text a token per DS4_CHARS_PER_TOKEN characters, its media priced from their headers as the engine's counts are.
+# An estimate, as Anthropic's own count says it is; the generation's usage is the engine's exact count.
+DS4_CHARS_PER_TOKEN = float(os.environ.get("DS4_CHARS_PER_TOKEN", "3.0") or 3.0)
+
+
+def ds4_count_tokens(body):
+    """input_tokens for an Anthropic count on the ds4-dfm-rs lane: the body as the engine's count would take it
+    (_anthropic_for_count: tools and system included, media priced into a count of their own), its JSON text a token per
+    DS4_CHARS_PER_TOKEN characters. None for a body that is no Anthropic request."""
+    try:
+        j = json.loads(body)
+    except Exception:
+        return None
+    if not isinstance(j, dict) or not isinstance(j.get("messages"), list):
+        return None
+    media = [0]
+    req = _anthropic_for_count(j, media)
+    req.pop("model", None)
+    text = json.dumps(req, ensure_ascii=False, separators=(",", ":"))
+    return max(1, math.ceil(len(text) / max(1.0, DS4_CHARS_PER_TOKEN))) + media[0]
 
 
 def _strip_media(messages, media):
@@ -3348,6 +3509,12 @@ def _vllm_facts(key, timeout):
             slots = None
         slots = slots if isinstance(slots, int) and not isinstance(slots, bool) and 0 < slots <= 4096 else 1
         return w * slots, w
+    if rows and owner == DS4_ENGINE:
+        # v6.73: ds4-dfm-rs serves one request at a time (max_seqs=1) over the model's window, which /v1/models says
+        # (context_length: for V4.1 it comes from the model's metadata, and --ctx is refused), and publishes no KV
+        # gauge: its pool is that window
+        w = served_window(rows)
+        return w, w
     if rows and owner == "tensorfold":
         return tensorfold_pool_facts(text, rows)
     return vllm_pool_facts(text, models)
@@ -4311,13 +4478,15 @@ def served_models():
 
 
 def served_window(rows) -> int:
-    """The window the engine says on /v1/models (max_model_len, which vLLM gives, or the context of a llama.cpp slot,
-    meta.n_ctx, v6.55): the first row that says one, 0 when none does. Read with the names, so the one-prompt ceiling
+    """The window the engine says on /v1/models (max_model_len, which vLLM gives, the context of a llama.cpp slot,
+    meta.n_ctx, v6.55, or ds4-dfm-rs's context_length, v6.73): the first row that says one, 0 when none does. Read with the names, so the one-prompt ceiling
     decides on the list it was read with (v6.54), and the one reader of it here (vllm_pool_facts reads the window
     through it too)."""
     for row in rows or []:
         if isinstance(row, dict) and isinstance(row.get("max_model_len"), int):
             return max(0, row["max_model_len"])
+        if isinstance(row, dict) and row.get("owned_by") == DS4_ENGINE and isinstance(row.get("context_length"), int):
+            return max(0, row["context_length"])
         meta = row.get("meta") if isinstance(row, dict) and row.get("owned_by") == "llamacpp" else None
         if isinstance(meta, dict) and isinstance(meta.get("n_ctx"), int):
             return max(0, meta["n_ctx"])
@@ -4507,6 +4676,415 @@ def unread_media(body, path):
     return (rewritten(j), tuple(sorted(said))) if said else (body, ())
 
 
+# v6.73: the images of a conversation on the DeepSeek V4.1 Flash 1214 lane, as ds4-dfm-rs takes them (at the image the
+# lane pins: its parse.rs, v41_media.rs, ds4_ds41_vision.inc and v41_run.rs). Its parser takes an image declared
+# image/png or image/jpeg whose bytes start as that type's do, of 10 MiB at most and 20 MiB in all in one request, and
+# refuses any other request whole, with a 400: Claude Code sends a GIF or a WebP as it is, and a conversation that held
+# one was refused at every turn after it. Then the engine admits a request only when the box's available memory
+# (MemAvailable) holds twice its peak, the whole prompt's and every image's of the conversation, cached or not: an image
+# adds about 1.1 GiB to that peak, so 2.2 GiB to what it asks, where the box has about 7 GiB available once the lane
+# serves, and an image the admission refused, which stays in the conversation, was refused at every turn after it too.
+# Its decoder, before that, refuses with a 400 a request with an image of more than 16,384 pixels a side, or whose pixels
+# take more than 128 MiB decoded (4 bytes a pixel, 8 for a PNG of 16 bits a channel), or that it cannot decode.
+# So on that lane alone, each image the engine would refuse is said to the model in words in its place, the same words
+# at every turn (the KV the engine keeps reads them as it read them before), and each image goes with the type its bytes
+# say: a format it does not read (on the turn the person sends one, the engine's own 400 says so, as unread_media lets
+# it); an image past its size or its decoder's limits, or past the request's 20 MiB from the oldest; and, from the
+# oldest, the images the admission would refuse beside the prompt, by the engine's own account of their bytes
+# (ds4_images_bytes, and the text's peak, ds4_text_peak, against MemAvailable read here: the engine reads the same
+# file), or that it did refuse, for memory (the oldest of the images that went, as many as its own account of its peak
+# and of the memory it read asks) or with its 400 (its answer read as it is relayed, ds4_refused). Those are kept by
+# their bytes (_DS4_LEFT_OUT): out of the conversation's later turns too, so that a conversation does not swing between
+# two prompts its KV would compute again each time. The engine reads MemAvailable as it starts each request, one at a
+# time (its v41_run.rs): with another request on it, the memory read here is short of what it will read by that one's
+# prefill, and no image is left out for memory then; the engine decides, and its refusal is read as it comes. Read
+# during another request's prefill, the memory left a subagent's image out of its whole conversation (found in review,
+# 2026-12-17); a reading kept from a moment the engine was idle can be as short (a prefill begun as it was read) or
+# stale, where the engine's own refusal, read as it comes, is neither. Another request is one this proxy relays, or one
+# the engine still holds by its own account (ds4_alone): a request whose client left is on it until its next prefill
+# chunk, 2,048 tokens on, sees the client gone.
+DS4_IMAGE_TYPES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"))
+DS4_IMAGE_MAX = 10 << 20            # CHAT_IMAGE_MAX_BYTES: one image, decoded
+DS4_IMAGES_MAX = 20 << 20           # CHAT_IMAGE_TOTAL_MAX: the images of one request, decoded
+DS4_IMAGE_EDGE = 16384              # v41_media.rs MAX_IMAGE_EDGE: a side, in pixels
+DS4_IMAGE_DECODED = 128 << 20       # v41_media.rs MAX_DECODE_BYTES: its pixels decoded, 4 bytes each at the least
+# The vision tower's sizing and widths, as the pack's DeepSeek-V4.1-Flash.vision.gguf says them (deepseek4.vision.*: a
+# patch of 14 pixels, merged 3 by 3, 1,024 tokens an image at most, 295,936 pixels at least, widths 1,024 and 2,816), and
+# the model's width (deepseek4.embedding_length, 5,120), read in the pinned files on 2026-12-17.
+DS4_VISION = {"patch": 14, "merge": 3, "max_tokens": 1024, "min_pixels": 295936, "dim": 1024, "inter": 2816, "embd": 5120}
+# The peak the admission counts for a prompt's text (ds4_v41_prefill_bytes), read in the engine's own refusals on the
+# reference box (2026-12-16 and 2026-12-17): 3,210 MiB for a prompt past 2^19 tokens at the model's window of
+# 1,048,576; 552 bytes less per token the power of two at or above the prompt's length is under 2^20 (its index draft
+# doubles so), and 904 bytes less per token the model's window is under 1,048,576 (its KV). Exact for the four it
+# refused (2,692 MiB for a prompt of 64,000 tokens at 1M and 2,240 at 512K; 3,859 and 3,407 at 200,000 tokens with an
+# image of 1600x1000), and above the engine's own count for a prompt shorter than its prefill's chunk, never under it.
+DS4_PEAK_1M = 3210 << 20
+DS4_PEAK_PER_DRAFT = 552
+DS4_PEAK_PER_WINDOW = 904
+DS4_REFUSED = re.compile(rb"prefill needs (\d+) MB peak \(admission 2x\), only (\d+) MB available")
+# its 400 for the images of a request it cannot decode, or past what its decoder or the window takes (generate.rs)
+DS4_UNREAD = b"invalid V4.1 images or expanded image request exceeds context/memory budget"
+DS4_IMAGE_SAID = {
+    "format": "[An image ({type}) was here. It was left out: the model this box serves reads PNG and JPEG images only, so "
+              "what it shows is not known. To show it, convert it to PNG or JPEG.]",
+    "size": "[An image ({type}) was here. It was left out: it is larger than the model this box serves reads (10 MiB, "
+            "16,384 pixels a side and 33 million pixels an image, 20 MiB of images a request), so what it shows is not "
+            "known. To show it, make it smaller.]",
+    "unread": "[An image ({type}) was here. It was left out: the model this box serves could not read it in this "
+              "conversation, so what it shows is not known.]",
+    "memory": "[An image ({type}) was here. It was left out: the box had too little memory free to read it beside this "
+              "conversation, so what it shows is not known. A new conversation can show it.]"}
+# The DeepSeek V4.1 image token as text (its render.rs DSML_IMAGE, "<｜deepseek_image｜>", raw or JSON-escaped): the
+# engine refuses every request whose text holds it (its parse.rs, reject_stray_image_in_content, after DeepSeek's
+# encoding.py), and a conversation where an agent read it in DeepSeek's or ds4's code was refused at every turn after.
+DS4_IMAGE_TOKEN = re.compile(rb"(<|\\u003[cC])((?:\xef\xbd\x9c|\\u[fF][fF]5[cC])deepseek_image(?:\xef\xbd\x9c|\\u[fF][fF]5[cC])"
+                             rb"(?:>|\\u003[eE]))")
+
+
+class _KeptOut:
+    """The images the engine refused or would refuse beside a conversation, by a 16-byte digest of their base64, with
+    the length of the prompt they were left out of (its tokens, as ds4_images counts them) and why (DS4_IMAGE_SAID's
+    memory or unread), the newest kept past cap. An image stays out of a prompt as long as the one it was left out of
+    (the same conversation, grown): a new conversation, shorter, or one its client compacted, is asked of again."""
+
+    def __init__(self, cap=4096):
+        self.cap = cap
+        self._seen = collections.OrderedDict()
+        self._lock = threading.Lock()
+
+    def add(self, key, tokens, why):
+        with self._lock:
+            at = self._seen.get(key)
+            self._seen[key] = (tokens, why) if at is None or tokens <= at[0] else at
+            self._seen.move_to_end(key)
+            if len(self._seen) > self.cap:
+                self._seen.popitem(last=False)
+
+    def holds(self, key, tokens):
+        """Why this image stays out of a prompt of this many tokens, or None."""
+        with self._lock:
+            at = self._seen.get(key)
+            return at[1] if at is not None and tokens >= at[0] else None
+
+    def clear(self):
+        with self._lock:
+            self._seen.clear()
+
+
+_DS4_LEFT_OUT = _KeptOut()
+
+
+def ds4_plan(w, h):
+    """(the vision tower's patches, the image's rows after the merge, the tokens it takes in the prompt) for an image of
+    w x h pixels, as ds4-dfm-rs sizes it (v41_media.rs plan, ported line for line), or None for one it does not take."""
+    p, r, maxt, minpx = DS4_VISION["patch"], DS4_VISION["merge"], DS4_VISION["max_tokens"], DS4_VISION["min_pixels"]
+    if w <= 0 or h <= 0:
+        return None
+    if w * h < minpx:
+        ratio = math.sqrt(minpx / (w * h))
+        w, h = int(w * ratio), int(h * ratio)
+    up = lambda a, b: -(-a // b)        # noqa: E731
+    bw, bh = up(w, p) * p, up(h, p) * p
+    lh, lw = up(bh // p, r), up(bw // p, r)
+    if lh * (lw + 1) + 2 > maxt:
+        rr = h / w
+        max_w = math.sqrt((maxt - 2) / rr + 0.25) - 0.5
+        max_h = max_w * rr
+        cell = p * r
+        if max_w < 1.0:
+            bh, bw = (maxt - 2) // 2 * cell, cell
+        elif max_h < 1.0:
+            bh, bw = cell, (maxt - 3) * cell
+        else:
+            beta = min(math.floor(max_w) * cell / w, math.floor(max_h) * cell / h)
+            bh, bw = math.floor(h * beta / p) * p, math.floor(w * beta / p) * p
+        lh, lw = up(bh // p, r), up(bw // p, r)
+        if lh * (lw + 1) + 2 > maxt:
+            return None
+    if not bw or not bh:
+        return None
+    return (bh // p) * (bw // p), lh * lw, lh * (lw + 1) + 2
+
+
+# an image whose size its header does not say is counted at the most an image can take under the tower's token cap:
+# lh * (lw + 1) + 2 <= max_tokens holds lh * lw rows under max_tokens - 2, each of merge * merge patches
+DS4_PLAN_MOST = ((DS4_VISION["max_tokens"] - 2) * DS4_VISION["merge"] ** 2, DS4_VISION["max_tokens"] - 2,
+                 DS4_VISION["max_tokens"])
+
+
+def ds4_images_bytes(plans):
+    """What these images add to the peak the engine's admission counts (ds4_v41_images_bytes, ported line for line): the
+    largest one's vision pass, each one's rows, the tower's staged weights, and 8 MiB."""
+    if not plans:
+        return 0
+    v = DS4_VISION
+    d, i, r, e, pp = v["dim"], v["inter"], v["merge"], v["embd"], 3 * v["patch"] * v["patch"]
+    peak = max(n * (pp + 4 * d + 3 * d + 2 * i + i) * 4 + n * 3 * d * 2 + nl * (d * r * r + 2 * e) * 4 + (192 << 20)
+               for n, nl, _ in plans)
+    rows = sum(n * d * 4 + nl * e * 4 for n, nl, _ in plans)
+    staged = (d * 3 * d + d * d + d * 2 * i + i * d + d * r * r * e + e * e) * 2
+    return peak + rows + staged + sum(span for _, _, span in plans) * e * 4 + (8 << 20)
+
+
+def ds4_text_peak(tokens, window):
+    """The peak the engine's admission counts for a prompt of this many tokens at the model's window (DS4_PEAK_1M)."""
+    ng = 1
+    while ng < min(max(1, tokens), 1 << 20):
+        ng <<= 1
+    return DS4_PEAK_1M - DS4_PEAK_PER_DRAFT * ((1 << 20) - ng) - DS4_PEAK_PER_WINDOW * ((1 << 20) - min(window, 1 << 20))
+
+
+def ds4_asks_mib(tokens, plans, window):
+    """The MemAvailable, in MiB, the engine's admission asks for a prompt of this many tokens with these images: twice its
+    peak, in whole MiB (v41_run.rs)."""
+    return 2 * ((ds4_text_peak(tokens + sum(span for _, _, span in plans), window) + ds4_images_bytes(plans)) >> 20)
+
+
+def _ds4_image(block):
+    """(its base64, the type its bytes say or None, its size decoded, its plan, its key, whether it is past what the
+    engine reads: its size, a side or its pixels decoded) for an image block of either dialect whose bytes come in the
+    request, or None for any other block."""
+    if not isinstance(block, dict) or block.get("type") not in IMAGE_BLOCKS:
+        return None
+    data = _media_payload(block)
+    if not isinstance(data, str) or not data:
+        return None
+    try:
+        raw = base64.b64decode(data[:(MEDIA_HEADER_BYTES * 4 // 3) // 4 * 4], validate=False)
+    except Exception:
+        raw = b""
+    kind = next((t for magic, t in DS4_IMAGE_TYPES if raw.startswith(magic)), None)
+    dims = _image_dims(raw) if kind else None
+    size = len(data.rstrip("=")) * 3 // 4
+    key = hashlib.blake2b(data.encode("ascii", "replace"), digest_size=16).digest()
+    # a PNG of 16 bits a channel decodes to up to 8 bytes a pixel (IHDR's bit depth, its 25th byte)
+    deep = 8 if kind == "image/png" and raw[24:25] == b"\x10" else 4
+    big = size > DS4_IMAGE_MAX or bool(dims) and (max(dims) > DS4_IMAGE_EDGE or dims[0] * dims[1] * deep > DS4_IMAGE_DECODED)
+    return data, kind, size, (ds4_plan(*dims) if dims else None) or DS4_PLAN_MOST, key, big
+
+
+def _ds4_declared(block):
+    """The media type an image block declares, either dialect."""
+    src = block.get("source")
+    if isinstance(src, dict):
+        return src.get("media_type")
+    url = block.get("image_url")
+    url = url.get("url") if isinstance(url, dict) else url
+    return url[5:].split(";", 1)[0] if isinstance(url, str) and url.startswith("data:") else None
+
+
+def _ds4_typed(block, kind):
+    """The block declaring the type its bytes say, in its own dialect."""
+    src = block.get("source")
+    if isinstance(src, dict):
+        return {**block, "source": {**src, "media_type": kind}}
+    url = block.get("image_url")
+    if isinstance(url, dict):
+        return {**block, "image_url": {**url, "url": f"data:{kind};base64," + url["url"].split(",", 1)[1]}}
+    return {**block, "image_url": f"data:{kind};base64," + url.split(",", 1)[1]}
+
+
+def _ds4_said(block, why, kind):
+    """The text said in an image block's place, in its dialect's text block."""
+    declared = _ds4_declared(block)
+    kind = kind or (declared if isinstance(declared, str) and re.fullmatch(r"[\w.+-]{1,40}/[\w.+-]{1,80}", declared)
+                    else "a file")
+    text = DS4_IMAGE_SAID[why].format(type=kind)
+    if block.get("type") == "image":
+        return {"type": "text", "text": text, **({"cache_control": block["cache_control"]} if "cache_control" in block else {})}
+    return {"type": "text", "text": text}
+
+
+def ds4_images(body, path, mem_mib=None, alone=True):
+    """(the body to forward, what was said in words or changed, by kind, and for the answer's reading, ds4_refused:
+    the prompt's tokens as counted here and the (key, plan) of each image that goes). v6.73, on the ds4-dfm-rs lane alone
+    (DS4_IMAGE_TYPES above): each image that engine would refuse said in words in its place, and the rest declared as
+    their bytes say. mem_mib: MemAvailable in MiB, read here when not given. alone: no other request is on the engine
+    (ds4_alone), or a function that says so, asked only when an image goes, before the memory is read; with one, no
+    image is left out for memory (DS4_IMAGE_TYPES says why). The body goes as it came on any other lane or route,
+    without images, or on any doubt."""
+    if not body or _SERVED["engine"] != DS4_ENGINE:
+        return body, {}, None
+    route = path.split("?", 1)[0]
+    if route not in ("/v1/chat/completions", "/v1/messages") or (b'"image"' not in body and b'"image_url"' not in body):
+        return body, {}, None
+    try:
+        j = json.loads(body)
+    except Exception:
+        return body, {}, None
+    messages = j.get("messages") if isinstance(j, dict) else None
+    if not isinstance(messages, list):
+        return body, {}, None
+    last = max((i for i, m in enumerate(messages) if isinstance(m, dict) and m.get("role") == "user"), default=-1)
+    found = []          # [the content list, the index in it, the block, its facts, whether the person sends it now]
+    for i, m in enumerate(messages):
+        content = m.get("content") if isinstance(m, dict) else None
+        if not isinstance(content, list):
+            continue
+        for at, block in enumerate(content):
+            if isinstance(block, dict) and block.get("type") == "tool_result" and isinstance(block.get("content"), list):
+                for k, b in enumerate(block["content"]):
+                    facts = _ds4_image(b)
+                    if facts:
+                        found.append([block["content"], k, b, facts, False])
+            else:
+                facts = _ds4_image(block)
+                if facts:
+                    found.append([content, at, block, facts, i == last and not _prompted_again(content, at)])
+    if not found:
+        return body, {}, None
+    # the prompt's text, its images' base64 aside, a token per DS4_CHARS_PER_TOKEN bytes: more than the engine counts
+    tokens = math.ceil(max(0, len(body) - sum(len(e[3][0]) for e in found)) / max(1.0, DS4_CHARS_PER_TOKEN))
+    done = {}
+
+    def say(entry, why):
+        content, at, block, (_, kind, *_), _ = entry
+        content[at] = _ds4_said(block, why, kind)
+        done[why] = done.get(why, 0) + 1
+        entry[2] = None
+    for entry in found:
+        _, kind, _, _, key, big = entry[3]
+        if kind is None:
+            if not entry[4]:
+                say(entry, "format")        # the person's own, sent now: the engine's 400 tells them
+        elif big:
+            say(entry, "size")
+        elif why := _DS4_LEFT_OUT.holds(key, tokens):
+            say(entry, why)
+        elif _ds4_declared(entry[2]) != kind:
+            entry[0][entry[1]] = entry[2] = _ds4_typed(entry[2], kind)
+            done["type"] = done.get("type", 0) + 1
+    kept = [e for e in found if e[2] is not None and e[3][1] is not None]
+    while sum(e[3][2] for e in kept) > DS4_IMAGES_MAX:
+        say(kept.pop(0), "size")
+    if kept and (alone() if callable(alone) else alone):
+        if mem_mib is None:
+            gib = mem_available_gib()
+            mem_mib = None if gib is None else int(gib * 1024)
+        # the pool's window, or the one the engine said with its name on /v1/models: the first request after a start or
+        # a restart reads no pool before it is relayed, and the model's 1,048,576 then asked 904 MiB more than the
+        # engine does at its 524,288 (found in review, 2026-12-17)
+        window = _POOL.get("window") or _SERVED.get("window") or (1 << 20)
+        # only when the text alone is admitted: if it is not, no image left out would change the engine's answer
+        if mem_mib is not None and ds4_asks_mib(tokens, [], window) <= mem_mib:
+            while kept and ds4_asks_mib(tokens, [e[3][3] for e in kept], window) > mem_mib:
+                entry = kept.pop(0)         # the oldest first: the one the person sends now, last
+                _DS4_LEFT_OUT.add(entry[3][4], tokens, "memory")
+                say(entry, "memory")
+    going = (tokens, tuple((e[3][4], e[3][3]) for e in kept)) if kept else None
+    if not done:
+        return body, {}, going
+    try:
+        return rewritten(j), done, going
+    except Exception:
+        return body, {}, None
+
+
+def ds4_alone(handler):
+    """True when no request but this handler's is on the engine, or on its way there: none of the generations this proxy
+    relays (from their going out to their engine's end, one the other box of a pair sent here included), none of the
+    requests a pair's sharing kept here (from its decision on), and none the engine holds by its own account
+    (ds4_engine_idle). The memory then read is the one ds4-dfm-rs reads as it starts this one (DS4_IMAGE_TYPES says why
+    it matters)."""
+    with _GEN_LOCK:
+        if (_GENERATIONS | _PAIR_HERE) - {handler}:
+            return False
+    return ds4_engine_idle()
+
+
+def ds4_engine_idle(timeout=2.0):
+    """True when ds4-dfm-rs says it holds no request: ds4_requests_inflight at 0 on its /metrics (counted from a request's
+    arrival to the end of its job, the one it runs and those queued behind it; its serve.rs, JobLease). False when it
+    holds one, or on any doubt (no answer, no such line). A request whose client left is no longer this proxy's, and its
+    engine holds it until its next prefill chunk, 2,048 tokens on (its DS4_V41_CHUNK), sees the client gone: read during
+    that chunk, the memory was short of the one the engine reads next (found in review, 2026-12-17). No key: the
+    engine has none (its port is the box's loopback alone)."""
+    try:
+        with urllib.request.urlopen(UPSTREAM + "/metrics", timeout=timeout) as r:
+            text = r.read(2_000_000).decode("utf-8", "replace")
+    except Exception:
+        return False
+    m = re.search(r"(?m)^ds4_requests_inflight(?:\{[^}\n]*\})?[ \t]+([0-9][0-9.eE+]*)[ \t]*$", text)
+    try:
+        return m is not None and float(m.group(1)) == 0
+    except ValueError:
+        return False
+
+
+def ds4_error_message(chunk):
+    """The message of the error object in this part of an answer, as ds4-dfm-rs writes its refusals: a whole body, or an
+    SSE record's data line, whose JSON is {"error": {...}} or {"type": "error", "error": {...}}; else None. What a model
+    writes is never one at the top of a record (its words sit inside a delta or a content block), so a refusal it quotes
+    is no refusal (found in review, 2026-12-17)."""
+    raw = chunk.strip()
+    lines = [raw] if raw.startswith(b"{") else [ln[5:].strip() for ln in raw.splitlines() if ln.startswith(b"data:")]
+    for line in lines:
+        if b'"error"' not in line:
+            continue
+        try:
+            j = json.loads(line)
+        except Exception:
+            continue
+        err = j.get("error") if isinstance(j, dict) and j.get("type", "error") == "error" else None
+        if isinstance(err, dict) and isinstance(err.get("message"), str):
+            return err["message"].encode("utf-8", "replace")
+    return None
+
+
+def ds4_refused(chunk, going):
+    """Why the engine refused, in this part of its answer, a request whose images made it ("memory": its admission;
+    "unread": its 400 for images it cannot decode or that do not fit), read as the answer is relayed, else None: those
+    images then stay out of the conversation's later turns (_DS4_LEFT_OUT), from a retry of the client's on (for memory,
+    the oldest of them, as many as the rest need to be admitted). going: what ds4_images let go. Read in an error object
+    alone (ds4_error_message), its status an error's (_upstream_error) or the event of a stream already open. An
+    admission's refusal the prompt's text alone would have had keeps them."""
+    if not going:
+        return None
+    tokens, images = going
+    said = ds4_error_message(chunk)
+    if said is None:
+        return None
+    if DS4_UNREAD in said:
+        why = "unread"
+    else:
+        m = DS4_REFUSED.search(said) if b"(admission 2x)" in said else None
+        if not m:
+            return None
+        peak, avail = int(m.group(1)), int(m.group(2))
+        plans = [plan for _, plan in images]
+        whole = ds4_images_bytes(plans)
+
+        def admits(out):
+            # whether the engine admits the request with its oldest `out` images left out, at the most its peak can be
+            # by its own account: the peak it said rounded down to its MB, its text's share no less than with them all
+            most = ((peak + 1) << 20) - 1 - (whole - ds4_images_bytes(plans[out:]))
+            return 2 * (most >> 20) <= avail
+
+        if not admits(len(images)):
+            return None                     # its text alone was past the memory available
+        # from the oldest, as ds4_images leaves them out, as many as the rest need: every image of the request went, the
+        # one just sent too, which leaving out the older ones made room for (found in review, 2026-12-17); one at least,
+        # whatever its numbers say: a refusal read as admitting them all would leave none out, and the conversation's
+        # next turn would be the same request
+        images = images[:next(out for out in range(1, len(images) + 1) if admits(out))]
+        why = "memory"
+    for key, _ in images:
+        _DS4_LEFT_OUT.add(key, tokens, why)
+    return why
+
+
+def ds4_image_token(body, path):
+    """(the body to forward, how many were escaped). v6.73, on the ds4-dfm-rs lane alone: DeepSeek's image token written
+    in a request's text (DS4_IMAGE_TOKEN) gets a zero-width space after its "<", so the engine reads text there and the
+    model the same text with one invisible character more. Any other lane or route, or a body without it: as it came."""
+    if not body or _SERVED["engine"] != DS4_ENGINE or path.split("?", 1)[0] not in ("/v1/chat/completions", "/v1/messages"):
+        return body, 0
+    if b"deepseek_image" not in body:
+        return body, 0
+    body, n = DS4_IMAGE_TOKEN.subn(lambda m: m.group(1) + b"\\u200b" + m.group(2), body)
+    return body, n
+
+
 def route_model_name(body, path):
     """(the body to forward, the name it replaced or None). On vLLM only, which answers 404
     to a model it does not serve where SGLang answers any name: a body naming another model
@@ -4565,7 +5143,7 @@ def route_model_name(body, path):
 LANE_NAMES = frozenset({"qwen3.8-27b", "qwen3.8-flash-next", "qwen3.8-flash-next-fp4", "ornith-1.5-122b",
                         "nemotron-3.5-bolt", "nemotron-3.5-super-vl", "kolibri-1", "qwen3.8-flash-next-unsloth",
                         "lfm2.5-24b-a2b", "lfm3-1.7b", "inkling-2-mini", "qwen4-35b-a3b", "qwen4-35b-a3b-fp8",
-                        "cyber-frost-35b-fp8"})
+                        "cyber-frost-35b-fp8", "deepseek-v4.1-flash"})
 PAIR_FILE = os.path.expanduser(os.environ.get("QWEN38_PAIR_FILE") or "~/.config/qwen38/pair.json")
 PAIR_DIR = os.path.join(os.path.dirname(PAIR_FILE), "pair")
 # made by pair.py, a directory renamed into place whole: a certificate never meets another key
@@ -5400,6 +5978,10 @@ def systemone_model(requested):
         # v6.71: the same, on TensorFold (the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes): nothing of it measured there
         raise SystemOneUsage(f"System One serves on the 27B and the flash lanes (SGLang): this box serves "
                              f"{names[0]} on TensorFold now. Load one of those lanes from the cockpit.", plain=False)
+    if _SERVED["engine"] == DS4_ENGINE:
+        # v6.73: the same, on ds4-dfm-rs (the DeepSeek V4.1 Flash 1214 lane): nothing of it measured there
+        raise SystemOneUsage(f"System One serves on the 27B and the flash lanes (SGLang): this box serves "
+                             f"{names[0]} on ds4-dfm-rs now. Load one of those lanes from the cockpit.", plain=False)
     if _SERVED["engine"] == "vllm":
         # v6.37: its option labels are measured on the Qwen tokenizer, and the Kolibri lane's
         # engine caps top_logprobs far below the fan-out's (it failed as a 502 there). vLLM caps
@@ -6973,6 +7555,7 @@ class H(BaseHTTPRequestHandler):
             self._headers_until = time.monotonic() + min(CLIENT_HEADER_S, CLIENT_IO_S)
         if getattr(self, "_header_budget", False):
             self._header_bytes = 0
+        self._ds4_going = None                          # v6.73: the images a request lets go are its own
         try:
             BaseHTTPRequestHandler.handle_one_request(self)
         except (ConnectionResetError, BrokenPipeError, socket.timeout, TimeoutError):
@@ -7223,6 +7806,10 @@ class H(BaseHTTPRequestHandler):
         raw = herr.read()
         try: herr.close()
         except Exception: pass
+        # ds4-dfm-rs refuses a request that is not streamed with its status (a 500 for its memory admission, a 400 for
+        # images it cannot read): read here as in a stream, or its images stayed in every later turn and each was refused
+        # again (found in review, 2026-12-17)
+        self._ds4_admission(raw)
         died_by_order = False
         if herr.code == 500 and ENGINE_DIED_RE.search(raw):
             self._killed_here()             # vLLM's engine died with this request
@@ -7516,6 +8103,18 @@ class H(BaseHTTPRequestHandler):
         last[ci] = (key, name or prev_name)
         return key
 
+    def _ds4_admission(self, c: bytes) -> None:
+        """v6.73: ds4-dfm-rs's refusal of this request for its images, read as it is relayed (ds4_refused): its images
+        stay out of the conversation's later turns, said once by kind."""
+        going = getattr(self, "_ds4_going", None)
+        why = ds4_refused(c, going) if going else None
+        if why:
+            self._ds4_going = None
+            if _ds4_image_logged.first("refused " + why):
+                log(f"{self._peer} ds4-dfm-rs refused a request for its images ("
+                    + ("the memory they ask beside the prompt" if why == "memory" else "it could not read them")
+                    + "): they are said in words in their place in the conversation's later turns, a retry included")
+
     def _keep_answer(self, c: bytes) -> None:
         """Role 8 on a whole answer: its bytes, up to TOOL_ANSWER_MAX, read once it is relayed."""
         if self.command != "POST" or self.path.split("?")[0] not in TOOL_ROUTES:
@@ -7594,7 +8193,7 @@ class H(BaseHTTPRequestHandler):
             # prefilling returns with the first token only (48.5 s at 128K), and vLLM saw nothing until.
             self._aborted = True
             self._shut_upstream()
-            said = {"llamacpp": "llama.cpp", "tensorfold": "TensorFold"}.get(engine, "vLLM")
+            said = {"llamacpp": "llama.cpp", "tensorfold": "TensorFold", DS4_ENGINE: "ds4-dfm-rs"}.get(engine, "vLLM")
             log(f"closing the upstream: {said} stops what it generates for it ({why})")
             return True
         rid = self._abortable_rid()
@@ -8102,6 +8701,7 @@ class H(BaseHTTPRequestHandler):
             raw = resp.read1(65536)         # read(65536) of a chunked body waited for its end (the 5th review)
             try: resp.close()
             except Exception: pass
+            self._ds4_admission(raw)
             self._answer(502, {}, json.dumps({"error": {"type": "engine_unavailable", "message":
                          "the engine answered this streamed request without a stream: "
                          + raw[:200].decode("utf-8", "replace")}}).encode())
@@ -8136,6 +8736,7 @@ class H(BaseHTTPRequestHandler):
                             # stop during its write to a slow client cut an answer whole (the 15th review of v1.43.0)
                             self._generates_no_more(finishing=True)
                     self._keep_answer(c)
+                    self._ds4_admission(c)
                     if CORRUPTION_RUN:
                         run = 0
                         for ch in c.decode("utf-8", "ignore"):
@@ -8287,6 +8888,7 @@ class H(BaseHTTPRequestHandler):
                         i = buf.find(b"\n\n")
                         if i < 0: break
                         rec = buf[:i+2]; buf = buf[i+2:]
+                        self._ds4_admission(rec)
                         if not died and engine_died_in(rec, self._generates_no_more):
                             # vLLM's engine died during this answer: decided as it is read, the
                             # hop's order put before the death it relays
@@ -8687,15 +9289,6 @@ class H(BaseHTTPRequestHandler):
             if _schema_mend_logged.first(word):
                 log(f"{self._peer} tool schema: '{word}' written as JSON Schema 2020-12 takes it (the engine would 400 the "
                     f"request otherwise)")
-        body, moved_effort, dropped_effort = route_reasoning_effort(body, self.path)
-        if moved_effort and _effort_move_logged.first(moved_effort):   # once per level, not per request
-            shown = repr(moved_effort[:40]) + ("..." if len(moved_effort) > 40 else "")
-            log(f"{self._peer} reasoning_effort={shown} is not in SGLang's enum; "
-                f"relayed inside chat_template_kwargs so the chat template can read it")
-        if dropped_effort and _effort_move_logged.first("top-level copy " + dropped_effort):
-            shown = repr(dropped_effort[:40]) + ("..." if len(dropped_effort) > 40 else "")
-            log(f"{self._peer} reasoning_effort={shown} is not in SGLang's enum and chat_template_kwargs "
-                f"names a level too, which SGLang takes first: the top-level copy is dropped")
         for pat in dropped:                 # once per distinct pattern, not per request
             if _pattern_drop_logged.first(pat):
                 log(f"{self._peer} tool schema: dropped a 'pattern' Python's re cannot "
@@ -8709,6 +9302,8 @@ class H(BaseHTTPRequestHandler):
         # or held while the pool was unmeasured, it could not learn it (found in review,
         # 2026-09-24).
         count_only = self.path.split("?", 1)[0] in COUNT_ONLY_PATHS
+        if count_only and _SERVED["engine"] == DS4_ENGINE:
+            self._ds4_count(body); return
         streamed = held_as_stream(self.path, body)
         if streamed:
             self._ka_model = asked_model(asked)     # the name its client knows, whatever this lane serves
@@ -8771,8 +9366,12 @@ class H(BaseHTTPRequestHandler):
                 if self._pair_held_refused(asked, route):      # role 10: the lane that came back may serve another
                     return
                 # the request goes now, named for the engine that answers (held through
-                # Kolibri's boot, it went with its old name, and a 404)
+                # Kolibri's boot, it went with its old name, and a 404), and rewritten for it: held through the DeepSeek
+                # lane's boot, it went without the rewrites ds4-dfm-rs needs, and a count went to it, which has no
+                # count route (found in review, 2026-12-17)
                 body = self._served_name(asked)
+                if count_only and _SERVED["engine"] == DS4_ENGINE:
+                    self._ds4_count(body); return
                 continue
             if getattr(self, "_caller_left", False):
                 self._done("CLIENT GONE during hold"); return
@@ -9938,15 +10537,78 @@ class H(BaseHTTPRequestHandler):
             self._done("503 vocabulary unknown"); return True
         return False
 
+    def _ds4_count(self, body):
+        """v6.73: a count answered here on the DeepSeek lane, whose engine has no count route (its 404 failed the Anthropic
+        SDK's count)."""
+        n = ds4_count_tokens(body)
+        if n is None:
+            self._answer(400, {"Content-Type": "application/json"},
+                         json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message":
+                                     "keepalive-proxy: a count takes an Anthropic Messages body (a JSON object "
+                                     "with a messages list)"}}).encode())
+            self._done("400 count unreadable"); return
+        self._answer(200, {"Content-Type": "application/json"}, json.dumps({"input_tokens": n}).encode())
+        # static, as every outcome is: the cockpit reads them as a closed set (dashboard/lifecycle.py), and the
+        # count is in the answer
+        self._done("ok non-sse, count estimated here")   # "ok": the cockpit's green
+
     def _served_name(self, body):
-        """The body as the engine that serves now takes it (route_model_name, thinking_display, qwen4_effort,
-        qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort, escape_native_placeholder), and the media its
-        model does not read said in words (unread_media), each change said once."""
+        """The body as the engine that serves now takes it (route_reasoning_effort, ds4_effort, ds4_reasoning,
+        route_model_name, thinking_display, qwen4_effort, qwen4_sampling, qwen_effort_none, nemotron_effort, ornith_effort,
+        escape_native_placeholder, ds4_image_token), and the media its model does not read said in words (unread_media,
+        ds4_images), each change said once. Before a hold and again once its engine answers, from the body its client
+        sent: the engine that came back may be another."""
+        # v6.73: these rewrites and the ones below decide by the engine that serves. A fresh proxy, or one whose
+        # facts a switch or a restart dropped, reads them first, as escape_native_placeholder and route_model_name do:
+        # unread, the first request after a Load of the DeepSeek lane reached ds4-dfm-rs as it came (its reasoning, its
+        # level and its images left as the client wrote them; found in review, 2026-12-17). An engine that does not
+        # answer yet: the request is held where it is opened (or refused there), and this runs again once one answers.
+        follow_engine_restarts()
+        if not _SERVED["engine"]:
+            try:
+                served_models()
+            except EngineUnreachable:
+                pass
+        body, moved_effort, dropped_effort = route_reasoning_effort(body, self.path)
+        body, ds4_level = ds4_effort(body, self.path)
+        if ds4_level is not None and _effort_move_logged.first(f"ds4 {ds4_level!r}"):   # once per level
+            log(f"{self._peer} reasoning effort {str(ds4_level)[:40]!r} relayed at the top of the request: ds4-dfm-rs "
+                f"reads it there and never in chat_template_kwargs")
+        body, ds4_reason = ds4_reasoning(body, self.path)
+        if ds4_reason is not None and _effort_move_logged.first(f"ds4 reasoning {ds4_reason}"):   # once per kind
+            log(f"{self._peer} reasoning on ds4-dfm-rs: {ds4_reason} (DeepSeek V4.1 reasons only when asked, as its "
+                f"engine reads the request)")
+        if moved_effort and _effort_move_logged.first(moved_effort):   # once per level, not per request
+            shown = repr(moved_effort[:40]) + ("..." if len(moved_effort) > 40 else "")
+            log(f"{self._peer} reasoning_effort={shown} is not in SGLang's enum; "
+                f"relayed inside chat_template_kwargs so the chat template can read it")
+        if dropped_effort and _effort_move_logged.first("top-level copy " + dropped_effort):
+            shown = repr(dropped_effort[:40]) + ("..." if len(dropped_effort) > 40 else "")
+            log(f"{self._peer} reasoning_effort={shown} is not in SGLang's enum and chat_template_kwargs "
+                f"names a level too, which SGLang takes first: the top-level copy is dropped")
         body, unread = unread_media(body, self.path)
         for kind in unread:
             if _unread_logged.first(kind):
                 log(f"{self._peer} the served model does not read the {kind} blocks of a conversation: a text says so to it "
                     f"in their place (an engine that refuses one refuses every turn after it)")
+        body, said, self._ds4_going = ds4_images(body, self.path, alone=lambda: ds4_alone(self))
+        for why in said:
+            if _ds4_image_logged.first(why):
+                log(f"{self._peer} images on ds4-dfm-rs: " + {
+                    "format": "one in a format it does not read (PNG and JPEG only) is said in words in its place",
+                    "size": "one past its 10 MiB, 16,384 pixels a side or 128 MiB decoded, or past 20 MiB of images in "
+                            "one request, is said in words in its place",
+                    "memory": "one its admission would refuse, or refused, beside this conversation (it asks twice the "
+                              "prefill's peak of available memory) is said in words in its place, in this conversation's "
+                              "later turns too",
+                    "unread": "one it could not read in this conversation (its 400) is said in words in its place, in "
+                              "this conversation's later turns",
+                    "type": "one declared with another type than its bytes say goes as its bytes say"}[why]
+                    + " (an engine that refuses one refuses every turn after it)")
+        body, tokens = ds4_image_token(body, self.path)
+        if tokens and _ds4_image_logged.first("token"):
+            log(f"{self._peer} DeepSeek's image token written as text in a request on ds4-dfm-rs: escaped, so the engine "
+                f"reads it as text (it refuses a request whose text holds it, and every turn after)")
         body, renamed = route_model_name(body, self.path)
         if renamed and _model_rename_logged.first(renamed):   # once per name, not per request
             shown = repr(renamed[:60]) + ("..." if len(renamed) > 60 else "")
@@ -10226,7 +10888,11 @@ class H(BaseHTTPRequestHandler):
                 if warmup_hold(est, pool):
                     _gen_discard(self)
                     return ("warming", "the engine restarted and its KV pool is not measured yet", int(est))
-            elif est > prompt_limit(pool):
+            elif est > prompt_limit(pool) and _SERVED["engine"] != DS4_ENGINE:
+                # v6.73: not on ds4-dfm-rs, which has no tokenizer route to count with, so the size alone decided and
+                # refused prompts it serves: its window is its pool, a wedge looks possible, and each byte then counts
+                # as a token (a body of 1 MB, some 330,000 tokens, refused as a million). It refuses a prompt past its
+                # window itself, and its admission gate one the box's memory cannot hold beside it.
                 # v6.8: the size estimate only nominates; the engine's tokenizer decides
                 # (a 140k-token English prompt is 479 KB, which the 2.5 chars/token
                 # estimate called 192k tokens and refused although the pool served it).
@@ -10882,7 +11548,7 @@ if __name__ == "__main__":
     holds = (f"holds requests up to {HOLD_MAX_S:.0f}s while {' or '.join(HOLD_UNITS)} comes back"
              if HOLD_UNITS and HOLD_MAX_S > 0 else "holds nothing")
     # one f-string: the cockpit's tests render this line from the source
-    log(f"v6.72 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
+    log(f"v6.73 on {BIND}:{port} -> {UPSTREAM} (keepalive {KEEPALIVE_S:.0f}s, max silence {MAX_SILENCE_S:.0f}s, {holds})")
     # v6.47: what the memory floor's refusal reads, read once here, so the journal shows it works where
     # the unit runs this proxy (its sandbox leaves /proc/meminfo readable)
     avail = mem_available_gib()

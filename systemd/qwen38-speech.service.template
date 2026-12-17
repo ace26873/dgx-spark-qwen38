@@ -7,7 +7,8 @@ After=network-online.target
 # flash included. Measured on the reference box on 2026-10-05: with both of its engines
 # busy on the small cores, the flash lane's decode stayed at 47.5 tok/s; a speech load on
 # the GPU took 45% of it, and beside flash a new CUDA context could fail to start at all
-# (docs/speech-lane.md).
+# (docs/speech-lane.md). One lane it does not run beside: the DeepSeek V4.1 Flash 1214 lane's, which takes the box alone
+# (its launcher refuses to start beside it, or while it is the boot lane, with exit 78).
 
 [Service]
 Type=simple
@@ -34,6 +35,8 @@ MemoryMax=__SPEECH_MEM_MAX__
 ExecStart=/bin/bash __HOME__/.config/qwen38/launch-speech.sh
 Restart=on-failure
 RestartSec=10
+# 78: its launcher's refusal beside the DeepSeek lane, which a restart would only repeat
+RestartPreventExitStatus=78
 TimeoutStopSec=20
 
 [Install]

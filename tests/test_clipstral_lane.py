@@ -53,6 +53,14 @@ class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
             rc, said = starts(**kw)
             self.assertEqual(rc, 78, kw)
             self.assertIn(f"preflight: {LANE.unit} lacks room: {of} leaves the box 6.9 to 13.5 GiB at its lowest, and this lane holds 5: ", said)
+        # the DeepSeek V4.1 Flash 1214 lane takes the box alone (about 4 GiB left at its lowest, 2026-12-17): not beside it, nor
+        # while it is the boot lane, and said so
+        ds = "qwen38-deepseek-v41.service"
+        for kw in ({"up": (ds,)}, {"boot": (ds,)}):
+            rc, said = starts(**kw)
+            self.assertEqual(rc, 78, kw)
+            self.assertIn(f"preflight: {LANE.unit} lacks room: {ds} takes the box alone, about 4 GiB left at its lowest, and this "
+                          "lane holds 5: ", said)
         # beside any other lane, before the flash lane the box boots (it sizes itself by what is left), beside Kolibri-1 in NVFP4
         for kw in ({"up": (stock,)}, {"boot": (flash,)}, {"boot": (stock,)}):
             self.assertEqual(starts(**kw)[0], 0, kw)

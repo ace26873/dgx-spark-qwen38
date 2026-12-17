@@ -60,6 +60,15 @@ on('decode', d => {
     setText('tr-kv', 'not read on TensorFold');
     return;
   }
+  if (!d.lane && isDs4((servingEngine() || [])[0])){
+    // ds4-dfm-rs's own counters (ds4_load): the tokens a decode step gave over the last seconds, its decoded tokens over
+    // its steps, idle when no request ended in them (it counts both when one ends); it publishes no gauge of a KV pool,
+    // the conversations' KV being kept on the disk
+    const l = F.load || {};
+    setText('tr-acc', l.accept_len != null ? l.accept_len.toFixed(2) : 'idle');
+    setText('tr-kv', 'not published by ds4-dfm-rs');
+    return;
+  }
   if (!d.lane){ setText('tr-acc', 'none'); setText('tr-kv', 'none'); return; }
   setText('tr-acc', t ? t.accept_len.toFixed(2) : 'idle');
   setText('tr-kv', t ? (100 * t.token_usage).toFixed(1) + ' %' : u.tokens ? (100 * u.tokens).toFixed(0) + ' %' : 'idle');
@@ -84,9 +93,10 @@ on('metrics', d => {
     // The Kolibri lane serves on vLLM: "no text engine is serving" was said while it served
     // (found in review, 2026-10-14)
     const sv = (servingEngine() || [])[0];
-    // and the llama.cpp lanes (v1.48), which serve their counters with the key the cockpit sends
-    const vname = VLLM_LANE_NAME[sv] || (isLlamacpp(sv) || isTensorfold(sv) ? LANE_NAME[sv] : ''), up = !!vname && textReady();
-    const eng = isLlamacpp(sv) ? 'llama.cpp' : isTensorfold(sv) ? 'TensorFold' : 'vLLM';
+    // and the llama.cpp lanes (v1.48), which serve their counters with the key the cockpit sends, and the ds4-dfm-rs lane,
+    // which has no key
+    const vname = VLLM_LANE_NAME[sv] || (isLlamacpp(sv) || isTensorfold(sv) || isDs4(sv) ? LANE_NAME[sv] : ''), up = !!vname && textReady();
+    const eng = isLlamacpp(sv) ? 'llama.cpp' : isTensorfold(sv) ? 'TensorFold' : isDs4(sv) ? 'ds4-dfm-rs' : 'vLLM';
     // while it loads it serves nothing yet, next to a Requests line that says so (review, 2026-10-14)
     cap('wm-cap', up ? `${vname}: ${eng}` : vname ? `${vname}: loading` : 'no text engine', ''); setText('wm-note', '');
     setText('wm-verdict', up ? `The ${vname} lane serves on ${eng}: its counters come with the next read.`
@@ -95,7 +105,7 @@ on('metrics', d => {
     facts($('wm-facts'), []); return;
   }
   // llama.cpp counts no request (engine_metrics.py): its window has none, and is read all the same
-  const llama = d.engine === 'llamacpp';
+  const llama = d.engine === 'llamacpp', ds4 = d.engine === 'ds4';
   if (d.requests == null && !llama){
     // nothing read yet for this engine: a read that failed is said apart from one on its way
     cap('wm-cap', d.read === false ? 'no counters' : 'first read', ''); setText('wm-note', '');
@@ -119,11 +129,13 @@ on('metrics', d => {
       + (d.approximate ? 'A canary ran beside a client request, so it is counted as one while it lies inside the window. ' : '')
       + (vllm ? 'From vLLM’s own counters: its tokens and latencies as it makes them, a request, its wait and its prefill once it finishes.'
          : llama ? 'From llama.cpp’s own counters: a prompt’s tokens and an answer’s, and the time it spent on each, counted when each is done.'
+         // ds4-dfm-rs counts a request's tokens and steps when it ends, and times none of them (engine_metrics.py)
+         : ds4 ? 'From ds4-dfm-rs’s own counters: each request counted once, when it ends, with its prompt’s tokens, those its KV gave back, and its answer’s; it times none of them, so no speed is said.'
          : 'From the engine’s own counters: each request counted once, when it finishes, and the cockpit’s canary taken out.'));
   facts($('wm-facts'), [
     ['Requests finished', d.requests == null ? 'not counted by llama.cpp' : fmtN(d.requests)],
     // vLLM counts a prompt's tokens as it reads them, SGLang when its request finishes, llama.cpp when the prompt is done
-    ['Prompt tokens from the cache', d.reuse == null ? (vllm ? 'no prompt read' : llama ? 'no prompt done' : 'no request finished')
+    ['Prompt tokens from the cache', d.reuse == null ? (vllm ? 'no prompt read' : llama ? 'no prompt done' : ds4 ? 'no request ended' : 'no request finished')
                                                      : `${(100 * d.reuse).toFixed(1)} % of ${fmtN(d.prompt_tokens)}`],
     // the queue is what the client waits before the engine starts on it; prefill counts the
     // tokens the engine computed over its own prefill stopwatch, cache reads not in it
@@ -247,7 +259,8 @@ on('reqguard', d => {
     : (servingEngine() || [])[0] === KOLIBRI_UNIT ? 'not on the Kolibri-1 lane (an SGLang setting)'
     : isVllmTable((servingEngine() || [])[0]) ? `not on ${b12xName((servingEngine() || [])[0])} (an SGLang setting)`
     : isLlamacpp((servingEngine() || [])[0]) ? `not on ${llamacppName((servingEngine() || [])[0])} (an SGLang setting)`
-    : isTensorfold((servingEngine() || [])[0]) ? `not on ${tensorfoldName((servingEngine() || [])[0])} (an SGLang setting)` : 'no engine');
+    : isTensorfold((servingEngine() || [])[0]) ? `not on ${tensorfoldName((servingEngine() || [])[0])} (an SGLang setting)`
+    : isDs4((servingEngine() || [])[0]) ? `not on the ${LANE_NAME[DEEPSEEK_V41_UNIT]} lane (an SGLang setting)` : 'no engine');
   const acted = [];
   if (g.aborted) acted.push(`${g.aborted} aborted`);
   if (g.drained) acted.push(`${g.drained} drained${g.drain_max_s != null ? `, longest ${g.drain_max_s.toFixed(0)} s` : ''}`);
@@ -309,13 +322,16 @@ const nemotronHolds = () => isVllmTable((servingEngine() || [])[0]);
 const llamacppHolds = () => isLlamacpp((servingEngine() || [])[0]);
 // and the TensorFold lanes, which cancel a request whose connection closes (proxy v6.71)
 const tensorfoldHolds = () => isTensorfold((servingEngine() || [])[0]);
+// and the ds4-dfm-rs lane, which has no abort route and cancels a request whose client closes its connection
+const ds4Holds = () => isDs4((servingEngine() || [])[0]);
 // The floor stops generations through the proxy since v1.40.3, on every lane: vLLM has no route that
 // aborts a generation, and the proxy closes its connection, which vLLM stops (it said "cannot act" there).
 on('engine_fast', d => {
   if (!d.mem_floor) return;
   const f = d.mem_floor, how = kolibriHolds() || nemotronHolds() ? ' (on vLLM, by closing their connections)'
     : llamacppHolds() ? ' (on llama.cpp, by closing their connections)'
-    : tensorfoldHolds() ? ' (on TensorFold, by closing their connections)' : '';
+    : tensorfoldHolds() ? ' (on TensorFold, by closing their connections)'
+    : ds4Holds() ? ' (on ds4-dfm-rs, by closing their connections)' : '';
   setText('mm-floor', `stops generations under ${f.gib} GiB through the proxy${how}`
     + (f.aborts ? `, fired ${f.aborts} time${f.aborts > 1 ? 's' : ''}` : ', never fired'));
 });
@@ -329,6 +345,8 @@ on('lifecycle', d => {
   if (llamacppHolds()){ setText('mm-guard', `not on ${llamacppName((servingEngine() || [])[0])}: llama.cpp has no cache flush route, and evicts its prompt cache by itself`); return; }
   // and TensorFold, whose prompt cache keeps to its 16 GiB by itself (the cockpit asks it no flush)
   if (tensorfoldHolds()){ setText('mm-guard', `not on ${tensorfoldName((servingEngine() || [])[0])}: TensorFold keeps its prompt cache within its 16 GiB, and evicts it by itself`); return; }
+  // and ds4-dfm-rs, which has no pool to flush: a conversation's KV is kept on the disk
+  if (ds4Holds()){ setText('mm-guard', `not on the ${LANE_NAME[DEEPSEEK_V41_UNIT]} lane: ds4-dfm-rs has no cache flush route, and keeps its conversations’ KV itself, on the disk`); return; }
   setText('mm-guard', !g.enabled ? 'off (COCKPIT_POOL_GUARD=0)' : g.fails ? `cannot flush since ${clockTime(g.last_fail)}: ${g.last_err}`
     : g.flushes ? `${g.flushes} flush${g.flushes > 1 ? 'es' : ''}, last ${clockTime(g.last)}, above ${guardAt(g)}` : `armed at ${guardAt(g)}, never fired`);
 });
@@ -940,7 +958,7 @@ function defaultLogSource(){
     : u === TRANSCRIBE_UNIT ? 'qwen38-transcribe'
     : u === LFM25_UNIT ? 'qwen38-lfm25' : u === LFM3_UNIT ? 'qwen38-lfm3' : u === INKLING_UNIT ? 'qwen38-inkling'
     : u === QWEN4_35B_UNIT ? 'qwen38-qwen4-35b' : u === QWEN4_35B_FP8_UNIT ? 'qwen38-qwen4-35b-fp8'
-    : u === CYBER_FROST_35B_UNIT ? 'qwen38-cyber-frost-35b'
+    : u === CYBER_FROST_35B_UNIT ? 'qwen38-cyber-frost-35b' : u === DEEPSEEK_V41_UNIT ? 'qwen38-deepseek-v41'
     : BESIDE_UNITS.has(u) ? u.replace(/\.service$/, '') : 'qwen38-sglang';
 }
 let logPicked = false;     // the source was picked with the lanes' states in hand

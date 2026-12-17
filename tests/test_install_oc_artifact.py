@@ -8,6 +8,7 @@ pair (reference box, 2026-09-23). The 27B block now comes from oc-limits.sh, for
 checkpoint and mode its unit serves: a copy of the numbers here had drifted from the
 table and gave an FP8 box the NVFP4 1M pair (found in review, 2026-09-24). These run the
 installer's own lines, as written, in a throwaway config dir.""" 
+import importlib.util
 import json
 import pathlib
 import shutil
@@ -23,7 +24,7 @@ def block() -> str:
     text = INSTALL.read_text()
     start = text.index("OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; "
                        "OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_QWEN4_35B=0; OC_QWEN4_35B_FP8=0; "
-                       "OC_CYBER_FROST_35B=0\n")
+                       "OC_CYBER_FROST_35B=0; OC_DEEPSEEK_V41=0\n")
     end = text.index("\nPYEOF\n", start) + len("\nPYEOF\n")
     return text[start:end]
 
@@ -48,7 +49,8 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
              unsloth_want=False, unsloth_handed="", lfm25_unit=False, lfm25_boot=False, lfm3_unit=False, lfm3_boot=False,
              inkling_unit=False, inkling_boot=False, qwen4_unit=False, qwen4_unc=False, qwen4_boot=False, major="1", serve_major=None,
              new_box=False, qwen4_want=True, qwen4_target="", recommended=False,
-             tf_unit=False, tf_boot=False, cyber_unit=False, cyber_boot=False):
+             tf_unit=False, tf_boot=False, cyber_unit=False, cyber_boot=False, deepseek_unit=False, deepseek_boot=False,
+             kept_window=None):
     t = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-"))
     kolibri = t / "qwen38-kolibri.service"
     if kolibri_unit:
@@ -90,6 +92,15 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
     if cyber_unit:
         cyber.write_text("ExecStart=... serve /model/models--Blackfrost-AI--Cyber-Frost-35B-FP8/snapshots/" + "d" * 40
                          + " --name cyber-frost-35b-fp8 ...\n")
+    # the DeepSeek V4.1 Flash 1214 lane (beta): its unit, which names no window
+    deepseek = t / "qwen38-deepseek-v41.service"
+    if deepseek_unit:
+        # ds4-dfm-rs serves the window its installer writes in the model: the unit says none, its clients get 524,288
+        deepseek.write_text("ExecStart=/bin/sh -c 'exec docker run ... ds4-server-rs --model /models/x.gguf "
+                            "--model-id deepseek-v4.1-flash --mem-budget-mb 110000 --mem-floor-gb 4 ...'\n")
+    if kept_window is not None:
+        # the file a build of the DeepSeek lane that offered 1M kept its clients' window in, never published
+        (t / "deepseek-v41-window").write_text(kept_window + "\n")
     if flash_running:
         (t / "launch-flash.sh").write_text(
             "docker run img python3 -m sglang.launch_server --model-path RadixArk/Qwen3.8-Flash-Next-NVFP4 "
@@ -116,6 +127,7 @@ def generate(lane, mode, unit_ctx=None, flash_unit=False, model="RadixArk/Qwen3.
               f'QWEN4_35B_UNIT_PATH="{qwen4}"; QWEN4_35B_BOOT={1 if qwen4_boot else 0}; NEW_BOX_QWEN4={1 if new_box else 0}\n'
               f'QWEN4_35B_FP8_UNIT_PATH="{tf}"; QWEN4_35B_FP8_BOOT={1 if tf_boot else 0}\n'
               f'CYBER_FROST_35B_UNIT_PATH="{cyber}"; CYBER_FROST_35B_BOOT={1 if cyber_boot else 0}\n'
+              f'DEEPSEEK_V41_UNIT_PATH="{deepseek}"; DEEPSEEK_V41_BOOT={1 if deepseek_boot else 0}\n'
               # whether this run installs the Qwen4 lane, --recommended, and the checkpoint a caller hands its installer
               f'WANT_QWEN4_35B={1 if qwen4_want else 0}; RECOMMENDED={1 if recommended else 0}\n'
               + (f'export QWEN4_35B_TARGET={qwen4_target}\n' if qwen4_target else "")
@@ -619,6 +631,84 @@ class ABoxBootingATensorFoldLane(unittest.TestCase):
         self.assertNotIn("cyber-frost-35b", d["provider"])
 
 
+class ABoxBootingTheDeepSeekLane(unittest.TestCase):
+    """The DeepSeek V4.1 Flash 1214 lane (beta), its own provider from oc-deepseek-v41.py: serving at boot it is
+    opencode's default, its compaction sized from the pair of the window its clients are given (524,288 tokens);
+    installed beside another lane, offered; with no unit, absent.
+    Its images read, its reasoning sent back, its efforts by the engine's names, which the proxy moves to the top."""
+
+    def test_the_lane_that_serves_is_the_default_with_the_pair_of_its_window(self):
+        # a window an older build of this lane kept in the config folder is not read: its clients get 524,288 tokens
+        for kept in (None, "1m"):
+            with self.subTest(kept=kept):
+                pair, label = (435000, 64000), "524K"
+                d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), doc=True,
+                             deepseek_unit=True, deepseek_boot=True, **({"kept_window": kept} if kept else {}))
+                self.assertEqual(d["model"], "deepseek-v41/deepseek-v4.1-flash")
+                keep = int(subprocess.run([str(REPO / "clients/oc-limits.sh"), "--preserve", str(pair[0])],
+                                          capture_output=True, text=True, check=True).stdout)
+                self.assertEqual(d["compaction"]["preserve_recent_tokens"], keep)
+                p = d["provider"]["deepseek-v41"]
+                m = p["models"]["deepseek-v4.1-flash"]
+                self.assertEqual(m["limit"], {"context": pair[0], "input": pair[0], "output": pair[1]})
+                self.assertEqual(m["name"], f"DeepSeek V4.1 Flash 1214 VQ-GGUF (beta) (local, {label})")
+                self.assertTrue(m["attachment"])
+                self.assertEqual(m["modalities"], {"input": ["text", "image"], "output": ["text"]})
+                self.assertEqual(m["interleaved"], {"field": "reasoning_content"})
+                self.assertEqual(list(m["variants"]), ["high", "max", "low", "none"])
+                self.assertEqual(m["variants"]["high"], {"chat_template_kwargs": {"reasoning_effort": "high"}})
+                # the box's key by its file, as every provider of the box names it
+                self.assertEqual(p["options"]["apiKey"], d["provider"]["qwen38"]["options"]["apiKey"])
+
+    def test_on_opencode_2_its_limits_are_those_of_its_window(self):
+        spec = importlib.util.spec_from_file_location("oc_fit_for_deepseek", REPO / "clients/oc-fit-limits.py")
+        fit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fit)
+        window = 524288
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), doc=True, major="2",
+                     deepseek_unit=True, deepseek_boot=True)
+        m = d["provider"]["deepseek-v41"]["models"]["deepseek-v4.1-flash"]
+        context = fit.v2_context(window)
+        self.assertEqual(m["limit"], {"context": context, "input": fit.v2_input(context, 64000), "output": 64000})
+        # the compaction point leaves the whole answer within the window its clients are given
+        self.assertLessEqual(m["limit"]["input"] - max(m["limit"]["input"] * 15 // 100, 16000) + 64000, window)
+
+    def test_installed_but_not_at_boot_it_is_offered_and_the_27b_keeps_its_own(self):
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), deepseek_unit=True, doc=True)
+        self.assertEqual(d["model"], "qwen38/qwen3.8-27b")
+        self.assertIn("deepseek-v41", d["provider"])
+
+    def test_without_its_unit_there_is_no_provider(self):
+        d = generate("27b", "1m", unit_ctx=1010000, pair=("551000", "160000"), qwen4_unit=True, doc=True)
+        self.assertNotIn("deepseek-v41", d["provider"])
+
+    def test_serving_at_boot_its_entry_is_pointed_at_under_the_name_of_its_window(self):
+        # install.sh's own lines that point opencode's default at the lane that boots, and name its entry by the window
+        # its clients are given
+        text = INSTALL.read_text()
+        start = text.index('OC_POINT_LANE="$LANE"; OC_POINT_CHOICE="$MODEL_CHOICE"; OC_POINT_WINDOW="$OC_WINDOW"\n')
+        end = text.index('  || die "could not point the generated opencode config at the installed lane"\n', start)
+        d = pathlib.Path(tempfile.mkdtemp(prefix="oc-art-point-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        cfg = d / "opencode.json"
+        cfg.write_text(json.dumps({"model": "qwen38/qwen3.8-27b", "provider": {
+            "qwen38": {"models": {"qwen3.8-27b": {"name": "x"}}},
+            "deepseek-v41": {"models": {"deepseek-v4.1-flash": {"name": "y"}}}}}, indent=2) + "\n")
+        off = " ".join(f"{lane}_BOOT=0 OC_{lane}=0" for lane in ("KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B",
+                                                                 "FLASH_UNSLOTH", "LFM25", "LFM3", "INKLING", "QWEN4_35B",
+                                                                 "QWEN4_35B_FP8", "CYBER_FROST_35B"))
+        script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }', f'REPO_DIR="{REPO}"; CONFIG_DIR="{d}"',
+                             "LANE=27b MODEL_CHOICE=stock OC_WINDOW=1010000 " + off,
+                             "DEEPSEEK_V41_BOOT=1 OC_DEEPSEEK_V41=1 OC_DEEPSEEK_V41_WINDOW=524288", text[start:end] + "  || die point"])
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
+                           env={"PATH": "/usr/bin:/bin", "HOME": str(d)})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        doc = json.loads(cfg.read_text())
+        self.assertEqual(doc["model"], "deepseek-v41/deepseek-v4.1-flash")
+        self.assertEqual(doc["provider"]["deepseek-v41"]["models"]["deepseek-v4.1-flash"]["name"],
+                         "DeepSeek V4.1 Flash 1214 VQ-GGUF (beta) (local, 524K)")
+
+
 class ABoxBootingFlashUnsloth(unittest.TestCase):
     """The Qwen3.8 Flash-Next Unsloth GGUF lane (llama.cpp, v1.48), its own provider (its own served model): serving at
     boot it is opencode's default, its compaction sized from its window; installed beside another lane it is offered;
@@ -731,7 +821,7 @@ class ABoxBootingFlashUnsloth(unittest.TestCase):
             "flash-unsloth": {"models": {"qwen3.8-flash-next-unsloth": {"name": "y"}}}}}, indent=2) + "\n")
         off = " ".join(f"{lane}_BOOT=0 OC_{lane}=0" for lane in ("KOLIBRI", "NEMOTRON", "NEMOTRON_SUPER", "FLASH_LOCAL", "ORNITH_122B",
                                                                          "LFM25", "LFM3", "INKLING", "QWEN4_35B",
-                                                                         "QWEN4_35B_FP8", "CYBER_FROST_35B"))
+                                                                         "QWEN4_35B_FP8", "CYBER_FROST_35B", "DEEPSEEK_V41"))
         script = "\n".join(["set -euo pipefail", 'die(){ echo "DIE: $*"; exit 1; }', f'REPO_DIR="{REPO}"; CONFIG_DIR="{d}"',
                              "LANE=27b MODEL_CHOICE=stock OC_WINDOW=1010000 " + off,
                              "FLASH_UNSLOTH_BOOT=1 OC_FLASH_UNSLOTH=1 OC_FLASH_UNSLOTH_TARGET=flash-unsloth-iq3 "

@@ -79,7 +79,8 @@ class Prepare(unittest.TestCase):
                                                           "nemotron-super": None, "flash-local": None, "ornith-122b": None,
                                                           "flash-unsloth": None, "image-h3": None, "transcribe": None,
                                                           "lfm25": None, "lfm3": None, "inkling": None, "qwen4-35b": None,
-                                                          "qwen4-35b-fp8": None, "cyber-frost-35b": None, "embeddings": None,
+                                                          "qwen4-35b-fp8": None, "cyber-frost-35b": None, "deepseek-v41": None,
+                                                          "embeddings": None,
                                                           "clipstral": None, "ocr": None,
                                                           "flash": None, "27b": None})
         (self.units / "qwen38-kolibri.service").write_text("ExecStart=/usr/bin/docker run qwen38-kolibri:1.0\n")
@@ -95,6 +96,49 @@ class Prepare(unittest.TestCase):
         self.images.add(img)
         self.assertIs(self.cp.lane_prepared("transcribe"), True)
         self.assertEqual(self.cp.UNIT_OF_LANE["transcribe"], "qwen38-transcribe.service")
+
+    def test_the_deepseek_lane_is_prepared_by_its_image_and_the_files_its_unit_mounts(self):
+        # ds4-dfm-rs's image by its digest, and what its unit mounts (install-deepseek-v41.sh): the model, its vision tower
+        # and the two Engram tables read-only, each a file that is not empty, the folder of its KV checkpoints, and the
+        # seccomp profile it runs under. Without one of them its start stops: its Load prepares the lane again
+        img = "cr.hf.co/baekpica/ds4-dfm-rs@sha256:" + "b" * 64
+        d = self.tmp / "deepseek"
+        files = {"model": d / "DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf", "vision": d / "DeepSeek-V4.1-Flash.vision.gguf",
+                 "e47": d / "deepseek-engram" / "model-00047-of-00048.safetensors",
+                 "e48": d / "deepseek-engram" / "model-00048-of-00048.safetensors"}
+        kv, seccomp = d / "kv", self.tmp / "config" / "seccomp-deepseek-v41.json"
+        (self.units / "qwen38-deepseek-v41.service").write_text(
+            "# --mount type=bind,source=/elsewhere,target=/models/x,readonly: a comment, not the unit\n"
+            "ExecStart=/bin/bash -c 'exec /usr/bin/docker run --rm --name qwen38-deepseek-v41 \\\n"
+            f"  --security-opt seccomp={seccomp} \\\n"
+            f"  --mount type=bind,source={files['model']},target=/models/{files['model'].name},readonly \\\n"
+            f"  --mount type=bind,source={files['vision']},target=/models/{files['vision'].name},readonly \\\n"
+            f"  --mount type=bind,source={files['e47']},target=/engram/model-00047-of-00048.safetensors,readonly \\\n"
+            f"  --mount type=bind,source={files['e48']},target=/engram/model-00048-of-00048.safetensors,readonly \\\n"
+            f"  --mount type=bind,source={kv},target=/kv \\\n"
+            f"  --entrypoint /usr/local/bin/ds4-server \\\n  {img} \\\n    --cuda -m /models/{files['model'].name}'\n")
+        self.images.add(img)
+        self.assertIs(self.cp.lane_prepared("deepseek-v41"), False)       # nothing of it on the disk yet
+        (d / "deepseek-engram").mkdir(parents=True)
+        for f in files.values():
+            f.write_bytes(b"GGUF")
+        kv.mkdir()
+        seccomp.write_text("{}")
+        self.assertIs(self.cp.lane_prepared("deepseek-v41"), True)
+        # one Engram table empty, the KV folder or the profile gone: each is a lane its Load prepares again
+        files["e48"].write_bytes(b"")
+        self.assertIs(self.cp.lane_prepared("deepseek-v41"), False)
+        files["e48"].write_bytes(b"x")
+        kv.rmdir()
+        self.assertIs(self.cp.lane_prepared("deepseek-v41"), False)
+        kv.mkdir()
+        seccomp.unlink()
+        self.assertIs(self.cp.lane_prepared("deepseek-v41"), False)
+        seccomp.write_text("{}")
+        self.assertIs(self.cp.lane_prepared("deepseek-v41"), True)
+        self.images.discard(img)
+        self.assertIs(self.cp.lane_prepared("deepseek-v41"), False)
+        self.assertEqual(self.cp.UNIT_OF_LANE["deepseek-v41"], "qwen38-deepseek-v41.service")
 
     @staticmethod
     def runs(image, *rest):

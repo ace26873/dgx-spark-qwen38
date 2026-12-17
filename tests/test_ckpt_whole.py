@@ -293,7 +293,11 @@ class AWholeCheckpointIsReadWholeEverywhere(unittest.TestCase):
                    "ATH-MaaS/OvisOCR3",
                    # the TensorFold lanes' (v1.65.0): every file their engine may read pinned by its digest in their installer,
                    # fetched by gguf-fetch.py, and checked through the lane's view at its start (tensorfold-files.sh)
-                   "Qwen/Qwen4-35B-A3B-FP8", "Blackfrost-AI/Cyber-Frost-35B-FP8", "Blackfrost-AI/Cyber-Frost-35B-DFlash2"}
+                   "Qwen/Qwen4-35B-A3B-FP8", "Blackfrost-AI/Cyber-Frost-35B-FP8", "Blackfrost-AI/Cyber-Frost-35B-DFlash2",
+                   # the DeepSeek V4.1 Flash 1214 lane's hVQ pack (beta): every file pinned by its sha256 in its list
+                   # (lanes/deepseek-v41-files.txt), fetched by gguf-fetch.py into a folder of its own, and named by its
+                   # unit's start (llamacpp-files.sh)
+                   "Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF"}
         self.assertEqual(set(layouts()), set(rg.PIN_MODELS.values()) - by_path)
 
     def test_the_names_survive_their_short_form(self):

@@ -134,7 +134,9 @@ want of room. Another browser does not know the last: its Load says that the OCR
 
 Its unit's head holds the same outside the cockpit (a boot, `systemctl start`): it does not start beside one of those four lanes,
 nor while the box boots one whose share of the memory is fixed (Super VL, Kolibri-1 in FP8, Qwen4 35B-A3B, enabled and not yet up), and says
-so in the lane's card; one stopped since the box booted, as its Load stops it, is no longer on its way.
+so in the lane's card; one stopped since the box booted, as its Load stops it, is no longer on its way. The DeepSeek V4.1
+Flash 1214 lane (beta) takes the box alone (about 4 GiB left at its lowest): this lane does not start beside it, nor while
+the box boots it, and its Load stops this lane first.
 
 ## Memory beside the lane that serves
 

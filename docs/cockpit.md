@@ -92,7 +92,7 @@ question you had when you opened the page.
 
 | View | What it answers | What you can do there |
 |---|---|---|
-| **Now** | Is the box serving, and on what? The pool of unified memory and what holds it, the twenty-one lanes with each one's engine and its version, activity (how far a long prompt has got), the last events | Load a lane from the rack; the Engine actions button at the top, on every view, runs a smoke generation, flushes the prefix cache, aborts every generation, writes a diagnostics bundle and fits opencode's limits |
+| **Now** | Is the box serving, and on what? The pool of unified memory and what holds it, the twenty-two lanes with each one's engine and its version, activity (how far a long prompt has got), the last events | Load a lane from the rack; the Engine actions button at the top, on every view, runs a smoke generation, flushes the prefix cache, aborts every generation, writes a diagnostics bundle and fits opencode's limits |
 | **Agent** | opencode's own web interface, framed behind this login | Run a session on the box from a laptop or a phone, no terminal |
 | **Lanes** | Which lanes exist, which one serves, each one's versions by their official names and its engine with its version, what the probes and containers say, the engine's facts and the proxy | Act on any lane this repo installed: Load runs the switch-stop-start journey in one path |
 | **Traffic** | What the engine and the proxy each did with the same traffic: live feed, abandoned-request guard, pool and decode, and the last 5 minutes from the engine's own counters (prompt tokens from the cache, decode speed, first token, tokens per second) | Read a dead decode from both sides of the wire |
@@ -564,17 +564,20 @@ needs no key there, so none is sent, and the page holds none.
 ## The Speech card: the speech lane, started and stopped from the Lanes view
 
 Under the lanes of the rack, the **Lanes** view has a card for the [speech lane](speech-lane.md)
-since v1.58.0. That lane runs on the CPU beside whichever lane serves, so it is no lane of the
-rack: it takes no turn on the GPU, has no Load and no boot to follow. The card says its unit's
-state (running, stopped, failed, not installed), where its routes listen (`127.0.0.1:30024` unless
-its installer was told otherwise, without a key), its recognizer and its default voice, and
-whether it starts with the box. Its buttons are a unit's: **Start Speech** and **Stop Speech**
-(`systemctl start` and `stop` of `qwen38-speech.service`, never blocked by the lane that serves),
-**Start with the box** or **Do not start with the box** (`systemctl enable` and `disable`: it
-holds 2.5 to 4.2 GB of host memory once running, by its recognizer, so that stays your choice), and **Journal**,
-which opens its journal in the Logs view. Each asks first, with the command in sight, like every
-action of the cockpit. The cockpit relays none of its audio routes: programs on the box reach
-them, another machine through an SSH tunnel ([speech-lane.md](speech-lane.md)).
+since v1.58.0. That lane runs on the CPU beside whichever lane serves but the DeepSeek V4.1 Flash
+1214 lane, which takes the box alone, so it is no lane of the rack: it takes no turn on the GPU,
+has no Load and no boot to follow. The card says its unit's state (running, stopped, failed, not
+installed), where its routes listen (`127.0.0.1:30024` unless its installer was told otherwise,
+without a key), its recognizer and its default voice, and whether it starts with the box. Its
+buttons are a unit's: **Start Speech** and **Stop Speech** (`systemctl start` and `stop` of
+`qwen38-speech.service`, never blocked by the lane that serves but that one: beside it, or while it
+is the boot lane, its launcher refuses to start, and the card keeps Start disabled and says why in
+its description's place), **Start with the box** or **Do not start with the box** (`systemctl
+enable` and `disable`: it holds 2.5 to 4.2 GB of host memory once running, by its recognizer, so
+that stays your choice), and **Journal**, which opens its journal in the Logs view. Each asks
+first, with the command in sight, like every action of the cockpit. The cockpit relays none of its
+audio routes: programs on the box reach them, another machine through an SSH tunnel
+([speech-lane.md](speech-lane.md)).
 
 ## Being told there is a newer version
 

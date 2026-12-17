@@ -3,7 +3,10 @@
 Speech recognition (ASR) and speech synthesis (TTS) on the same box as the text lanes,
 behind OpenAI-compatible audio routes, on the CPU alone: no GPU memory, so it runs beside
 whichever lane serves, flash included (discussion
-[discussion #38](https://github.com/hasso5703/alzeo/discussions/38)). Qwen3-ASR hears 30
+[discussion #38](https://github.com/hasso5703/alzeo/discussions/38)), but one: the DeepSeek V4.1 Flash 1214 lane
+(beta) takes the box alone, about 4 GiB left at its lowest, and the speech lane's launcher refuses to start beside it
+or while it is the boot lane (exit 78, which its unit does not restart). That lane's Load from the cockpit stops the
+speech lane first, and the speech lane's card keeps its Start disabled and says why. Qwen3-ASR hears 30
 languages; Kokoro-82M speaks seven, with 41 voices. `./install.sh` installs it since
 v1.58.0, as it installs every lane (`--no-speech` leaves it out of the run that passes it,
 `--with-speech` proves it again); `./lanes/install-speech.sh` is its own installer, which that

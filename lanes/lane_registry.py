@@ -32,7 +32,8 @@ TEXT_PORT = 30000
 #   engine     sglang (lmsysorg/sglang images: install.sh's two lanes, install-lfm25.sh's on the 27B's image,
 #              and install-inkling.sh's on its own), vllm (the installers that source vllm-lane.sh),
 #              llamacpp (llama.cpp's own llama-server image, the installers that source
-#              llamacpp-lane.sh), tensorfold (TensorFold's tensorfold-native, the image MiaAI-Lab's recipe builds:
+#              llamacpp-lane.sh but install-deepseek-v41.sh), ds4 (Baekpica's ds4-dfm-rs, an engine of DeepSeek V4's
+#              own: install-deepseek-v41.sh, which takes llamacpp-lane.sh's fetch and file checks alone), tensorfold (TensorFold's tensorfold-native, the image MiaAI-Lab's recipe builds:
 #              the installers that source tensorfold-lane.sh), diffusion (SGLang Diffusion's wheel in the lane's own venv), own
 #              (this repo's speech-server.py, in front of llama.cpp's llama-server and Kokoro),
 #              torch (this repo's pplx-server.py and clipstral-server.py, on the PyTorch of the 27B lane's image)
@@ -168,6 +169,15 @@ LANES = {
                         "targets": ("cyber-frost-35b",), "heavy_64": (),
                         "served": "cyber-frost-35b-fp8", "provider": "cyber-frost-35b", "ports": (TEXT_PORT,),
                         "fits_64": False, "title": "Cyber-Frost 35B FP8"},
+    # install-deepseek-v41.sh: Baekpica's ds4-dfm-rs image (by its digest), DeepSeek's V4.1-Flash-1214 in Baekpica's
+    # hVQ pack, DeepSeek's Engram tables read from the disk, on the text lanes' port behind the proxy, the engine on the
+    # loopback alone (it asks no key); its unit's --model-id deepseek-v4.1-flash. In beta, never a default, the box its
+    # own while it serves (as Qwen4 35B-A3B's)
+    "deepseek-v41": {"unit": "qwen38-deepseek-v41.service", "installer": "install-deepseek-v41.sh", "flags": True,
+                     "kind": "text", "engine": "ds4", "b12x": False,
+                     "targets": ("deepseek-v41",), "heavy_64": (),
+                     "served": "deepseek-v4.1-flash", "provider": "deepseek-v41", "ports": (TEXT_PORT,),
+                     "fits_64": False, "title": "DeepSeek V4.1 Flash 1214"},
     # install-embeddings.sh: this repo's pplx-server.py on the CPU, in the 27B lane's SGLang image, beside any lane like the
     # speech lane, PORT 30028 (EMBED_PORT); Perplexity's pplx-embed-v1-0.6b, served under its own name on /v1/embeddings,
     # which the proxy relays to this lane for every request that names no other (no chat, no switch target, no opencode

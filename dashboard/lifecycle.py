@@ -344,6 +344,41 @@ def parse_tensorfold_boot_log(lines: list[str]) -> dict:
     return {"stage": stage, "done": done, "fired_up": fired, "detail": detail}
 
 
+# The DeepSeek V4.1 Flash 1214 lane's start on ds4-dfm-rs, as its container's log says it on the reference box
+# (2026-12-16): its request defaults, the CUDA backend, the model's tensors copied into the GPU's memory with the GiB
+# read so far (some 105.75 GiB in about 173 s), the cache it prepared, then the line that says it listens. It opens its
+# port only then, about 3 minutes after its start, and has no /health: GET /v1/models answers once it serves.
+DS4_STAGES = ("init", "loading-weights", "warming-up")
+DS4_MARKERS = [
+    ("ds4-server-rs: request defaults", "init", "starting ds4-dfm-rs"),
+    ("ds4: CUDA backend initialized", "init", "starting ds4-dfm-rs"),
+    ("ds4: CUDA loading model tensors", "loading-weights", "the model's weights"),
+    ("ds4: CUDA startup model cache prepared", "warming-up", "opening its Engram on the disk and its API"),
+    ("ds4-server-rs: listening on", "warming-up", "ready"),
+]
+DS4_LOADED_RE = re.compile(r"ds4: CUDA loading model tensors ([0-9.]+) GiB cached")
+
+
+def parse_ds4_boot_log(lines: list[str]) -> dict:
+    """The DeepSeek lane's container log on ds4-dfm-rs, in the shape parse_kolibri_boot_log returns: a new container at
+    every start (its unit removes the last one), so the log is this boot's alone; fired up once ds4 says it listens.
+    Its stage only moves on, as TensorFold's: the lines it writes after it listens are no new start."""
+    stage, detail, fired = None, "", False
+    for ln in lines:
+        for needle, st, what in DS4_MARKERS:
+            if needle in ln and (stage is None or DS4_STAGES.index(st) >= DS4_STAGES.index(stage)):
+                stage, detail = st, what
+                m = DS4_LOADED_RE.search(ln) if st == "loading-weights" else None
+                if m:
+                    detail = f"the model's weights, {m.group(1)} GiB read"
+                if needle == "ds4-server-rs: listening on":
+                    fired = True
+    done = list(DS4_STAGES[:DS4_STAGES.index(stage)]) if stage in DS4_STAGES else []
+    if fired:
+        done = list(DS4_STAGES)
+    return {"stage": stage, "done": done, "fired_up": fired, "detail": detail}
+
+
 def _parse_diffusion_boot_log(lines: list[str], markers: list, stages: tuple) -> dict:
     """A diffusion lane's journal, reduced to the same shape parse_boot_log returns.
 
@@ -615,13 +650,17 @@ TRANSITIONAL = BUSY_STATES - {"ready", "degraded", "orphan", "wedged"}
 # 1.8 GB and its KV cache extended into its share of 0.75 of the memory vLLM sees. And the Inkling 2 Mini lane, SGLang's,
 # a static share of 0.76, 84.4 GiB of GPU memory once ready, 24.37 GiB available at its lowest while it loaded
 # (2026-11-24). And the Qwen4 35B-A3B lane, SGLang's, a static share of 0.72, its weights 44.7 GiB once loaded and its
-# DFlash2 draft 0.8 more, which left 18.3 GiB available at its lowest under 48 agents (2026-12-04).
+# DFlash2 draft 0.8 more, which left 18.3 GiB available at its lowest under 48 agents (2026-12-04). And the DeepSeek
+# V4.1 Flash 1214 lane (beta), on ds4-dfm-rs, 105.75 GiB of tensors in the GPU's memory once loaded, which left 9.5 GiB
+# available once it served and 4.26 GiB at its lowest under prompts of 518,269 tokens, its window (2026-12-17): the
+# box its own.
 ENGINE_UNITS = ("qwen38-sglang.service", "qwen38-flash.service",
                 "qwen38-image.service", "qwen38-video.service", "qwen38-kolibri.service",
                 "qwen38-nemotron.service", "qwen38-nemotron-super.service", "qwen38-flash-local.service",
                 "qwen38-ornith-122b.service", "qwen38-flash-unsloth.service", "qwen38-image-h3.service",
                 "qwen38-transcribe.service", "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service",
-                "qwen38-qwen4-35b.service", "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service")
+                "qwen38-qwen4-35b.service", "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service",
+                "qwen38-deepseek-v41.service")
 IMAGE_UNIT = "qwen38-image.service"
 IMAGE_H3_UNIT = "qwen38-image-h3.service"
 VIDEO_UNIT = "qwen38-video.service"
@@ -635,6 +674,7 @@ TRANSCRIBE_UNIT = "qwen38-transcribe.service"
 LFM3_UNIT = "qwen38-lfm3.service"
 QWEN4_35B_FP8_UNIT = "qwen38-qwen4-35b-fp8.service"
 CYBER_FROST_35B_UNIT = "qwen38-cyber-frost-35b.service"
+DEEPSEEK_V41_UNIT = "qwen38-deepseek-v41.service"
 # The SGLang engines that serve text on ENGINE_BASE: the 27B's, the flash's, the Liquid AI LFM2.5 24B-A2B lane's, on the
 # 27B's image, and the Inkling 2 Mini and Qwen4 35B-A3B lanes', each on its own. Every probe, guard and belt that talks to that port (the generation canary, the pool guard, the
 # wedge autoheal) is about these and only these: with a diffusion lane serving, :30000 is closed, and asking "is an
@@ -643,12 +683,12 @@ CYBER_FROST_35B_UNIT = "qwen38-cyber-frost-35b.service"
 # (its routes, its log and its model names are not SGLang's): the cockpit follows it on
 # its own facts, as it does the image and the video lanes. So do the Nemotron lanes, the Flash
 # FP4-Local lane, the Ornith lane and the Liquid AI LFM3 lane, vLLM too, the Unsloth GGUF lane, llama.cpp's, and the
-# Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, TensorFold's; the NVIDIA Nemotron Transcribe lane, llama.cpp's too,
-# serves no text, on a port of its own.
+# Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes, TensorFold's, and the DeepSeek V4.1 Flash 1214 lane, ds4-dfm-rs's;
+# the NVIDIA Nemotron Transcribe lane, llama.cpp's too, serves no text, on a port of its own.
 TEXT_UNITS = tuple(u for u in ENGINE_UNITS
                    if u not in (IMAGE_UNIT, VIDEO_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT,
                                 ORNITH_UNIT, FLASH_UNSLOTH_UNIT, IMAGE_H3_UNIT, TRANSCRIBE_UNIT, LFM3_UNIT,
-                                QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT))
+                                QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, DEEPSEEK_V41_UNIT))
 
 
 def blocked_reasons(action: str, params: dict, states: dict) -> list[str]:
@@ -753,7 +793,10 @@ REFERENCE_BOOT_S = {"qwen38-sglang.service": 540.0, "qwen38-flash.service": 780.
                     "qwen38-lfm25.service": 290.0, "qwen38-lfm3.service": 160.0, "qwen38-inkling.service": 180.0,
                     "qwen38-qwen4-35b.service": 580.0,
                     # the TensorFold lanes' one start each in the study of 2026-12-07 (their engine's own line, loaded in)
-                    "qwen38-qwen4-35b-fp8.service": 110.0, "qwen38-cyber-frost-35b.service": 85.0}
+                    "qwen38-qwen4-35b-fp8.service": 110.0, "qwen38-cyber-frost-35b.service": 85.0,
+                    # start to listening of ds4-dfm-rs, its model read from a USB SSD: 169 to 190 s on the reference
+                    # box (2026-12-16 and 2026-12-17)
+                    "qwen38-deepseek-v41.service": 180.0}
 
 
 def boot_usual(history: dict, unit: str, target: str | None = None) -> dict:
@@ -1769,7 +1812,7 @@ LANE_PROVIDER = {"qwen38-sglang.service": "qwen38", "qwen38-flash.service": "fla
                  "qwen38-flash-unsloth.service": "flash-unsloth", "qwen38-lfm25.service": "lfm25",
                  "qwen38-lfm3.service": "lfm3", "qwen38-inkling.service": "inkling",
                  "qwen38-qwen4-35b.service": "qwen4-35b", "qwen38-qwen4-35b-fp8.service": "qwen4-35b-fp8",
-                 "qwen38-cyber-frost-35b.service": "cyber-frost-35b"}
+                 "qwen38-cyber-frost-35b.service": "cyber-frost-35b", "qwen38-deepseek-v41.service": "deepseek-v41"}
 
 
 def opencode_default_follows(default_model, states: dict) -> tuple:

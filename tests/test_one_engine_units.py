@@ -38,6 +38,7 @@ LANES = {
     "qwen38-qwen4-35b.service": ("qwen38-qwen4-35b.service.template",),
     "qwen38-qwen4-35b-fp8.service": ("qwen38-qwen4-35b-fp8.service.template",),
     "qwen38-cyber-frost-35b.service": ("qwen38-cyber-frost-35b.service.template",),
+    "qwen38-deepseek-v41.service": ("qwen38-deepseek-v41.service.template",),
 }
 ALL = set(LANES)
 

@@ -20,6 +20,7 @@ is not used. Those weights can live on an external disk: only the start is slowe
 | Videos (MiniMax-H3) | its weights **at every step of every generation** (SGLang offloads its layers by itself) | **1.78 times slower** to generate: 29.4 s a step against 14.55 |
 | Qwen3.8 Flash-Next, its PLE table | a 47.7 GiB file **at every token**, written beside the home directory at every boot (`PLE_DIR`, `~/flashnext-ple`) | not on the external disk by default: `PLE_DIR` is under the home directory |
 | Qwen3.8 Flash-Next FP4-Local, its n-gram table | seven of its checkpoint's files **at every token**, rows at random | **five times slower** with eight requests (15.6 tok/s in all, against 77.7 from the NVMe), its first token twice as late: the lane copies them for you (below) |
+| DeepSeek V4.1 Flash 1214 (beta), its Engram tables | 203 GB **at every token**, prefill and decode alike | **refused there** by its install (`DEEPSEEK_V41_SLOW_DISK=1` serves from it anyway): a prompt of 128,885 tokens computed at 157 tokens/s from the USB SSD, against 1,687 from the NVMe (2026-12-16). Its model, read once at the start, can stay on the SSD: the lane was ready 169 s after its start (2026-12-17) |
 
 So: what is read at every token or every step belongs on the internal disk, and what is read once
 at the start can go anywhere.
@@ -84,6 +85,14 @@ internal disk.
   removed (`./lanes/install-flash-local.sh --uninstall`), or from the cockpit's Library with the lane kept (its
   next Load copies them again, and an update does not), and only they: the lane lists them in the folder
   (`.qwen38-ple-copies`), so a folder of your own keeps your files.
+- The DeepSeek V4.1 Flash 1214 lane (beta) keeps its pack in a folder of its own, not in the Hugging Face cache:
+  `~/.local/share/qwen38-deepseek-v41`, on the disk of the home directory, unless `DEEPSEEK_V41_DIR` names another
+  (given to `./install.sh` or to the lane's installer, it holds for every run after, a Load from the cockpit included).
+  Its 318 GB of files and the 16 GiB of KV checkpoints its engine keeps there are asked of that folder's disk before
+  anything is downloaded. A file of the pack already in the folder, or a link there to the file on another disk, is used
+  where it lies, and its unit mounts each file where its link leads: the reference box links its model and its vision
+  tower to the external SSD, and its Engram tables to a folder on the NVMe. Engram tables on a USB or a rotating disk are
+  refused, for the reason the table above gives.
 
 ## A USB SSD's own traps
 

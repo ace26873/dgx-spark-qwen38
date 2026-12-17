@@ -27,7 +27,9 @@ class TheLanesItKnows(unittest.TestCase):
                                                 "flash-uncensored", "flash-local", "ornith-122b", "kolibri",
                                                 "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-unsloth",
                                                 "flash-unsloth-iq3", "lfm25", "lfm3", "inkling", "qwen4-35b",
-                                                "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b"]))
+                                                "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41"]))
+        # the DeepSeek V4.1 Flash 1214 lane's: no template, its engine writes DeepSeek's prompt in its own code
+        self.assertEqual(specs["deepseek-v41"], {"engine": "ds4-dfm-rs"})
         # the TensorFold lanes': Qwen's chat template for Qwen4, Qwen4-35B-A3B-FP8's tokenizer-compat/ file, as published
         self.assertEqual(specs["qwen4-35b-fp8"], {"template": "tokenizer-compat/chat_template.jinja"})
         self.assertEqual(specs["cyber-frost-35b"], {"template": "tokenizer-compat/chat_template.jinja"})

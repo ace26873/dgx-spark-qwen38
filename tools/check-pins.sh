@@ -88,6 +88,16 @@ eval "$oline"
 # targets by its sha256 (PATH=SHA256:SIZE), the draft the same way in ggml-org's repository, and llama.cpp's image.
 uline="$(grep -E '^FLASH_UNSLOTH_(REPO|REV|PART[1-4]|IQ3_PART[1-4]|DRAFT_REPO|DRAFT_REV|DRAFT|IMAGE)=' "$REPO_DIR/lanes/install-flash-unsloth.sh")"
 eval "$uline"
+# The DeepSeek V4.1 Flash 1214 lane's (beta): Baekpica's VQ-GGUF pack at its revision, each of the files its install
+# fetches by its sha256 (lanes/deepseek-v41-files.txt, PATH=SHA256:SIZE: the 40 ranges of the model, its vision tower and
+# DeepSeek's two Engram tables; the model they assemble into is no file of the Hub, the install checks it whole against
+# its own sha256), and ds4-dfm-rs's server image, on Hugging Face's container registry.
+dline="$(grep -E '^DEEPSEEK_V41_(REPO|REV|IMAGE)=' "$REPO_DIR/lanes/install-deepseek-v41.sh")"
+eval "$dline"
+DEEPSEEK_V41_FILES=()
+while read -r kind spec; do
+  case "$kind" in part|vision|engram) DEEPSEEK_V41_FILES+=("$kind $spec") ;; esac
+done < "$REPO_DIR/lanes/deepseek-v41-files.txt"
 # The NVIDIA Nemotron Transcribe lane's: mradermacher's GGUF at its revision, its Q8_0 and its projector each by its sha256
 # (PATH=SHA256:SIZE); its image is the Unsloth GGUF lane's, by the same digest, checked below.
 tline="$(grep -E '^TRANSCRIBE_(REPO|REV|FILE|MMPROJ|IMAGE)=' "$REPO_DIR/lanes/install-transcribe.sh")"
@@ -262,6 +272,10 @@ check_image() {  # $1 label, $2 image reference (name@sha256:... or name:tag): i
   case "$repo" in
     ghcr.io/*) registry=ghcr.io; repo="${repo#ghcr.io/}"
                auth="https://ghcr.io/token?service=ghcr.io&scope=repository:${repo}:pull" ;;
+    # ds4-dfm-rs's image is on Hugging Face's container registry, whose anonymous token comes from the Hub (its
+    # WWW-Authenticate, read on 2026-12-17)
+    cr.hf.co/*) registry=cr.hf.co; repo="${repo#cr.hf.co/}"
+                auth="https://huggingface.co/api/registry/token?service=https://cr.hf.co&scope=repository:${repo}:pull" ;;
   esac
   token="$(curl -s -m 25 "$auth" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
   if [ -z "$token" ]; then
@@ -550,6 +564,15 @@ for part in "$FLASH_UNSLOTH_IQ3_PART1" "$FLASH_UNSLOTH_IQ3_PART2" "$FLASH_UNSLOT
 done
 sha="${FLASH_UNSLOTH_DRAFT##*=}"; sha="${sha%%:*}"
 check_model  unsloth-draft  "$FLASH_UNSLOTH_DRAFT_REPO" "$FLASH_UNSLOTH_DRAFT_REV" "${FLASH_UNSLOTH_DRAFT%=*}" "$sha"
+echo "DeepSeek V4.1 Flash 1214 lane (beta)"
+# each of its files by its LFS pointer at the revision: the sha256 the fetch checks every byte against, under a label of
+# its kind and its rank (deepseek-part1 to deepseek-part40, deepseek-vision1, deepseek-engram1 and deepseek-engram2)
+np=0; nv=0; ne=0
+for f in "${DEEPSEEK_V41_FILES[@]}"; do
+  kind="${f%% *}"; spec="${f#* }"; sha="${spec##*=}"; sha="${sha%%:*}"
+  case "$kind" in part) np=$((np + 1)); n=$np ;; vision) nv=$((nv + 1)); n=$nv ;; *) ne=$((ne + 1)); n=$ne ;; esac
+  check_model "deepseek-$kind$n" "$DEEPSEEK_V41_REPO" "$DEEPSEEK_V41_REV" "${spec%=*}" "$sha"
+done
 echo "NVIDIA Nemotron Transcribe lane"
 # its two files by the LFS pointer at the revision: the sha256 the fetch checks every byte against
 sha="${TRANSCRIBE_FILE##*=}"; sha="${sha%%:*}"
@@ -643,6 +666,7 @@ check_image kolibri-base   "$KOLIBRI_BASE_IMAGE"
 check_image nemotron-base  "$NEMOTRON_BASE_IMAGE"
 check_image flash-local    "$FLASH_LOCAL_IMAGE"
 check_image flash-unsloth  "$FLASH_UNSLOTH_IMAGE"
+check_image deepseek-v41   "$DEEPSEEK_V41_IMAGE"
 check_image lfm3           "$LFM3_IMAGE"
 check_image inkling        "$INKLING_IMAGE"
 check_image qwen4-35b-image "$QWEN4_35B_IMAGE"

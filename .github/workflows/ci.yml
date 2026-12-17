@@ -493,7 +493,8 @@ jobs:
           # (--with-transcribe), the Liquid AI LFM2.5 24B-A2B lane's `lfm25` (--with-lfm25), the Liquid AI
           # LFM3 lane's `lfm3` (--with-lfm3), the Inkling 2 Mini lane's `inkling` (--with-inkling) and the
           # Qwen4 35B-A3B lane's `qwen4-35b` (--with-qwen4-35b), and the two TensorFold lanes' `qwen4-35b-fp8`
-          # (--with-qwen4-35b-fp8) and `cyber-frost-35b` (--with-cyber-frost-35b), each switched to like any other, and
+          # (--with-qwen4-35b-fp8) and `cyber-frost-35b` (--with-cyber-frost-35b), and the DeepSeek V4.1 Flash 1214 lane's
+          # `deepseek-v41` (--with-deepseek-v41, beta, ds4-dfm-rs), each switched to like any other, and
           # none a MODEL_CHOICE (none has a recipe; Kolibri, the Nemotron lanes, Flash FP4-Local and Ornith serve
           # text from vLLM, the Unsloth GGUF lane from llama.cpp, the LFM2.5, Inkling and Qwen4 lanes from SGLang,
           # and the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes from TensorFold, under their own installers). Both
@@ -508,7 +509,7 @@ jobs:
           PREPARE_ONLY = ["embeddings", "clipstral", "ocr"]
           FLAG_LANES = ["image", "image-turbo", "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "flash-local",
                         "ornith-122b", "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                        "inkling", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b"]
+                        "inkling", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41"]
           ref = choices
           switch_ref = sorted(ref + FLAG_LANES)
           prepare_ref = sorted(switch_ref + PREPARE_ONLY)
@@ -641,6 +642,14 @@ jobs:
             [ $(( C - 20000 + 43863 + O )) -le 524288 ] || { echo "$t: past its 524,288 window"; exit 1; }
             [ $(( C + 25000 + O )) -le 524288 ] || { echo "$t: past its window by oc-fit-limits.py's rule"; exit 1; }
           done
+          # The DeepSeek V4.1 Flash 1214 lane (beta), one request at a time at its one window, 524,288 tokens, which
+          # decides, by the Liquid AI LFM3 lane's two rules, the answer 64,000 tokens; any other window is refused
+          [ "$(l deepseek-v41)" = "435000 64000 local, 524K" ] || { echo "deepseek-v41 drifted"; exit 1; }
+          [ "$(l deepseek-v41 512k)" = "$(l deepseek-v41)" ] || { echo "deepseek-v41 512k drifted"; exit 1; }
+          read -r C O _ <<<"$(l deepseek-v41)"
+          [ $(( C - 20000 + 43863 + O )) -le 524288 ] || { echo "deepseek-v41: past its 524,288 window"; exit 1; }
+          [ $(( C + 25000 + O )) -le 524288 ] || { echo "deepseek-v41: past its window by oc-fit-limits.py's rule"; exit 1; }
+          ! l deepseek-v41 1m 2>/dev/null || { echo "deepseek-v41 1m does not fit the box: it must be refused"; exit 1; }
           # Nonsense is refused rather than defaulted, or a typo silently serves
           # the wrong budget.
           ! l banana native 2>/dev/null || { echo "an unknown target must be refused"; exit 1; }
@@ -1085,13 +1094,13 @@ jobs:
           script = pathlib.Path("switch-model.sh").read_text()
           alw = pathlib.Path("dashboard/sudoers-cockpit.template").read_text()
           allowed = {m.strip() for m in re.findall(r"NOPASSWD:\s*(.+)$", alw, re.M)}
-          stage = dict(re.findall(r'^(STAGE_UNIT|STAGE_CEIL|IMG_STAGE|KOL_STAGE|NEM_STAGE|NSV_STAGE|FLL_STAGE|ORN_STAGE|FLU_STAGE|VID_STAGE|H3_STAGE|TRANSCRIBE_STAGE|LFM25_STAGE|LFM3_STAGE|INKLING_STAGE|QWEN4_35B_STAGE|QWEN4_35B_FP8_STAGE|CYBER_FROST_35B_STAGE)="\$CONFIG_DIR/([^"]+)"', script, re.M))
+          stage = dict(re.findall(r'^(STAGE_UNIT|STAGE_CEIL|IMG_STAGE|KOL_STAGE|NEM_STAGE|NSV_STAGE|FLL_STAGE|ORN_STAGE|FLU_STAGE|VID_STAGE|H3_STAGE|TRANSCRIBE_STAGE|LFM25_STAGE|LFM3_STAGE|INKLING_STAGE|QWEN4_35B_STAGE|QWEN4_35B_FP8_STAGE|CYBER_FROST_35B_STAGE|DSV_STAGE)="\$CONFIG_DIR/([^"]+)"', script, re.M))
           units = {"qwen38-sglang.service", "qwen38-flash.service"}
           engines = units | {"qwen38-image.service", "qwen38-video.service", "qwen38-kolibri.service", "qwen38-nemotron.service",
                              "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                              "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
                              "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service",
-                             "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service"}
+                             "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", "qwen38-deepseek-v41.service"}
           values = {
               "TEXT_UNIT_NAME": engines, "TARGET_UNIT_NAME": units, "OTHER_UNIT_NAME": engines,
               "IMAGE_UNIT_NAME": {"qwen38-image.service"},
@@ -1110,6 +1119,7 @@ jobs:
               "QWEN4_35B_UNIT_NAME": {"qwen38-qwen4-35b.service"},
               "QWEN4_35B_FP8_UNIT_NAME": {"qwen38-qwen4-35b-fp8.service"},
               "CYBER_FROST_35B_UNIT_NAME": {"qwen38-cyber-frost-35b.service"},
+              "DEEPSEEK_V41_UNIT_NAME": {"qwen38-deepseek-v41.service"},
               "TARGET_UNIT": {re.search(r'^SGL_UNIT="([^"]+)"', script, re.M).group(1)},
               "IMAGE_UNIT": {re.search(r'^IMAGE_UNIT="([^"]+)"', script, re.M).group(1)},
               "VIDEO_UNIT": {re.search(r'^VIDEO_UNIT="([^"]+)"', script, re.M).group(1)},
@@ -1127,6 +1137,7 @@ jobs:
               "QWEN4_35B_UNIT": {re.search(r'^QWEN4_35B_UNIT="([^"]+)"', script, re.M).group(1)},
               "QWEN4_35B_FP8_UNIT": {re.search(r'^QWEN4_35B_FP8_UNIT="([^"]+)"', script, re.M).group(1)},
               "CYBER_FROST_35B_UNIT": {re.search(r'^CYBER_FROST_35B_UNIT="([^"]+)"', script, re.M).group(1)},
+              "DEEPSEEK_V41_UNIT": {re.search(r'^DEEPSEEK_V41_UNIT="([^"]+)"', script, re.M).group(1)},
               "STAGE_UNIT": {"__HOME__/.config/qwen38/" + stage["STAGE_UNIT"]},
               "STAGE_CEIL": {"__HOME__/.config/qwen38/" + stage["STAGE_CEIL"]},
               "IMG_STAGE": {"__HOME__/.config/qwen38/" + stage["IMG_STAGE"]},
@@ -1145,6 +1156,7 @@ jobs:
               "QWEN4_35B_STAGE": {"__HOME__/.config/qwen38/" + stage["QWEN4_35B_STAGE"]},
               "QWEN4_35B_FP8_STAGE": {"__HOME__/.config/qwen38/" + stage["QWEN4_35B_FP8_STAGE"]},
               "CYBER_FROST_35B_STAGE": {"__HOME__/.config/qwen38/" + stage["CYBER_FROST_35B_STAGE"]},
+              "DSV_STAGE": {"__HOME__/.config/qwen38/" + stage["DSV_STAGE"]},
           }
           seen, bad = 0, []
           for raw in script.splitlines():
@@ -1321,6 +1333,11 @@ jobs:
                   bad.append(f"{inst} {var}")
           if 'lanes/tensorfold-lane.sh' not in un or "TENSORFOLD_IMAGE" not in un:
               bad.append("uninstall.sh does not read TENSORFOLD_IMAGE from lanes/tensorfold-lane.sh")
+          # and the DeepSeek V4.1 Flash 1214 lane's pack repository and its image, ds4-dfm-rs's, by digest
+          for var, key in (("DEEPSEEK_V41_REPO", "HF_REPOS"), ("DEEPSEEK_V41_IMAGE", "BASE_IMAGES")):
+              m = re.search(rf'^{var}="([^"]+)"', pathlib.Path("lanes/install-deepseek-v41.sh").read_text(), re.M)
+              if not m or m.group(1) not in un.split(f'{key}="', 1)[-1].split('"', 1)[0].split():
+                  bad.append(f"install-deepseek-v41.sh {var}")
           # and the NVIDIA Nemotron Transcribe lane's GGUF repository
           m = re.search(r'^TRANSCRIBE_REPO="([^"]+)"', pathlib.Path("lanes/install-transcribe.sh").read_text(), re.M)
           if not m or m.group(1) not in un.split('HF_REPOS="', 1)[-1].split('"', 1)[0].split():
@@ -1639,7 +1656,7 @@ jobs:
                  tests/test_proxy_unknown_vocab.py tests/test_proxy_video_guard.py \
                  tests/test_proxy_override_headers.py tests/test_proxy_floor_stop.py \
                  tests/test_proxy_embeddings.py tests/test_proxy_ocr.py tests/test_proxy_tensorfold.py \
-                 tests/test_proxy_qwen4_placeholder.py \
+                 tests/test_proxy_qwen4_placeholder.py tests/test_deepseek_lane.py \
                  tests/test_proxy_tool_targets.py tests/test_tools.py tests/test_oc_fit_limits.py \
                  tests/test_oc_merge_limits.py tests/test_patch_kv.py"
           echo $files | tr ' ' '\n' | xargs -P 4 -n 1 sh -c \
@@ -1670,6 +1687,9 @@ jobs:
           # 2026-12-03: the OCR relay (v6.69, POST /v1/ocr) read as untested, 84%, until tests/test_proxy_ocr.py
           # joined the list; its refusals (no body, over the cap, the front unreachable, the client gone before
           # any answer) got their own tests at the same time.
+          # 2026-12-17: the DeepSeek lane's relay (v6.73: its images, its reasoning, its count, a request held through
+          # its boot) read as untested, 82%, until tests/test_deepseek_lane.py, which runs the proxy in-process, joined
+          # the list: 86% with it.
           # 2026-11-14: patch-kv.py, which writes the Arete target's fp8 KV declaration into the
           # config the engine reads, gets patch-yarn.py's floor for patch-yarn.py's reason (98% measured).
           # 2026-11-20: oc-permissions.py, the OpenCode 2 matcher, lives outside dashboard/ and is measured

@@ -27,6 +27,9 @@ function poolParts(){
   return {total, avail, inUse, lane, cache, free, other, swap: (m.SwapTotal || 0) - (m.SwapFree || 0)};
 }
 const FLOOR = () => ((F.memFloor || {}).gib || 3) * GIB;
+// the floor as the server says it: 3 GiB, or 2 while the DeepSeek lane serves (cockpit.py mem_floor_gib), and the
+// tenth an operator's COCKPIT_DS4_MEM_FLOOR_GIB gives it, which a rounding to whole GiB would hide
+const floorGiB = () => { const g = FLOOR() / GIB; return Number.isInteger(g) ? String(g) : g.toFixed(1); };
 
 function renderPool(){
   const p = poolParts(); if (!p) return;
@@ -38,7 +41,7 @@ function renderPool(){
   setText('pool-of', `of ${(p.total / GIB).toFixed(1)} GiB in use`);
   setText('pool-free', (p.avail / GIB).toFixed(1));
   const room = p.avail - FLOOR();
-  setText('pool-free-k', room > 0 ? `GiB available, ${(room / GIB).toFixed(1)} above the ${(FLOOR() / GIB).toFixed(0)} GiB floor` : 'GiB available: under the floor');
+  setText('pool-free-k', room > 0 ? `GiB available, ${(room / GIB).toFixed(1)} above the ${floorGiB()} GiB floor` : 'GiB available: under the floor');
   $('pool-freebox').className = 'pool-free' + (p.avail < 4 * GIB ? ' crit' : p.avail < 9 * GIB ? ' low' : '');
   // the sentence under the number says what holds the pool, in words
   let sub = '';
@@ -400,6 +403,8 @@ on('canary', d => {
   else if (d.skipped && isVllmTable((servingEngine() || [])[0])) txt = `not run: ${d.why || b12xName((servingEngine() || [])[0]) + ' is checked by its own /health'}`;
   else if (d.skipped && isLlamacpp((servingEngine() || [])[0])) txt = `not run: ${d.why || llamacppName((servingEngine() || [])[0]) + ' is checked by its own /health'}`;
   else if (d.skipped && isTensorfold((servingEngine() || [])[0])) txt = `not run: ${d.why || tensorfoldName((servingEngine() || [])[0]) + ' is checked by its own /health'}`;
+  // ds4-dfm-rs has no /health: its GET /v1/models says it serves, and a generation would write its KV to the disk
+  else if (d.skipped && isDs4((servingEngine() || [])[0])) txt = `not run: ${d.why || `the ${LANE_NAME[DEEPSEEK_V41_UNIT]} lane is checked by its GET /v1/models`}`;
   else if (d.skipped && d.last_ok == null) txt = 'not yet run';
   else if (d.fails > 0) txt = `${d.fails} failure${d.fails > 1 ? 's' : ''} in a row: ${d.last_err || ''}`;
   else if (d.last_ok) txt = `ok, ${d.latency} s` + (d.skipped ? ` (skipped this round: ${d.why || 'busy'})` : '');

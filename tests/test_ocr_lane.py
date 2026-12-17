@@ -169,6 +169,16 @@ class ItsHead(Staged):
             self.assertIn(f"preflight: qwen38-ocr.service lacks room: {of} leaves the box 6.9 to 13.5 GiB at its lowest, and this lane "
                           f"holds {holds}: ", said)
             self.assertEqual(lc.parse_preflight(said.splitlines())["verdict"], "lacks room", said)
+        # the DeepSeek V4.1 Flash 1214 lane takes the box alone (about 4 GiB left at its lowest, 2026-12-17): not beside it, nor
+        # while the box boots it, and said so
+        ds = "qwen38-deepseek-v41.service"
+        for states, enabled, since in (({ds: "active"}, (ds,), (ds,)), ({ds: "inactive"}, (ds,), ())):
+            rc, said = starts(states, enabled, since)
+            self.assertEqual(rc, 78, (states, enabled, since, said))
+            self.assertIn(f"preflight: qwen38-ocr.service lacks room: {ds} takes the box alone, about 4 GiB left at its lowest, and "
+                          f"this lane holds {holds}: ", said)
+            self.assertEqual(lc.parse_preflight(said.splitlines())["verdict"], "lacks room", said)
+        self.assertEqual(starts({ds: "inactive"}, (ds,), (ds,))[0], 0)
         # stopped since the box booted (its Load in its turn), failed for good, the flash lane on its way (it sizes itself by what
         # is left), another lane, Kolibri-1 in NVFP4, a start of systemd's own after a death (the room it asks alone)
         for states, enabled, since, n in (({vl: "inactive"}, (vl,), (vl,), 0), ({vl: "failed"}, (vl,), (), 0),

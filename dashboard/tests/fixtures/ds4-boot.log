@@ -1,0 +1,65 @@
+ds4-server-rs: request defaults temperature=1 (default) top_p=1 (default) top_k=0 min_p=0 max_tokens=393216 seed=per-request
+ds4-server-rs: KV disk cache /kv (budget=16384 MiB, cross-quant=accept, min=512, cold_max=30000, continued=10000, trim=32, align=2048; ordinary serial cold/continued/evict/load)
+family: deepseek4-v41-flash
+requested: reuse=auto max_seqs=auto mtp=auto ctx=524288 floor=4G disk=true
+effective: reuse=exact max_seqs=1 mtp=auto weights=true ctx=524288 floor=4G disk=true
+qualified: reuse=qualified disk=qualified mtp=qualified banks=qualified ctx=None prompt=None
+note: recorded Spark gates cover greedy single-request embedded speculation with decode graphs (56-token and 1,100-token byte-identical runs and matching engine traces); the sampling profile is not qualified; the artifact fixes the draft block and verification width is scheduled per round (--mtp-draft is unsupported; --dspark-verify pins verification); native prompt-end exact prefix reuse and its KVC disk checkpoint are qualified; --prefix-reuse off|exact|auto controls live and disk reuse (--no-kv-reuse aliases off); partial reuse, banks and session snapshots are unavailable; context comes from model metadata, --ctx is rejected
+ds4: V4.1 wiring: kv sources 4 / index sources 8 / candidate L20 (2048 blocks x 8) / engram 2 layers (384006168+384016682 rows on disk)
+ds4: [v41] vision tower wired (--vision-gguf sidecar): 32 blocks x dim 1024, patch 14, 3x3 downsample, <= 1024 tokens/image, placeholder id 129264
+ds4: vision encoder loaded: /models/DeepSeek-V4.1-Flash.vision.gguf
+ds4: CUDA backend initialized on NVIDIA GB10 (sm_121)
+ds4: weight residency: base=eager mtp=eager drafter=eager (legacy-alias)
+ds4: model catalog base: 1000 tensors, 0 routed-expert, 0 artifact-replaced, 0 artifact-additive, 43 optional
+ds4: direct I/O enabled for /models/DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf align=4096
+ds4: direct I/O enabled for /models/DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf align=4096
+ds4: --repack-q2k-aligned found no candidate tensors in base
+ds4: q2k aligned repack base: 0 tensors 0.00 GiB in 0.0s (threads=1)
+ds4: direct I/O enabled for /models/DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf align=4096
+ds4: --repack-iq2-aligned found no candidate tensors in base
+ds4: iq2 aligned repack base: 0 tensors 0.00 GiB in 0.0s (threads=1)
+ds4: direct I/O enabled for /models/DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf align=4096
+ds4: iq2 xs aligned repack found no candidate tensors in base
+ds4: iq2 xs aligned repack base: 0 tensors 0.00 GiB in 0.0s (threads=1)
+ds4: direct I/O enabled for /models/DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf align=4096
+ds4: --repack-q8-aligned found no candidate tensors in base
+ds4: q8 aligned repack base: 0 tensors 0.00 GiB in 0.0s (threads=1)
+ds4: direct I/O enabled for /models/DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf align=4096
+ds4: Motif-3 kv_b value repack found no candidate tensors in base
+ds4: Motif-3 kv_b value repack base: 0 tensors 0.00 MiB in 0.0s (threads=1)
+ds4: L1 budget gate: planned resident 4.44 GiB within 107.42 GiB budget
+ds4: CUDA unified eager copy: skipping full host registration (105.76 GiB mmap staged within the existing cache budget)
+ds4: model units base: 87 units, covered 105.75 GiB, planned 105.75 GiB, promote 105.75 GiB, cold 0.00 GiB (verify=0)
+ds4: CUDA loading model tensors into device cache
+ds4: [vq-align] base unit:1: 1152 payloads relocated to 128 B bitstream alignment (device copy, +99.0 KB)
+ds4: CUDA loading model tensors 8.50 GiB cached
+ds4: CUDA loading model tensors 13.84 GiB cached
+ds4: CUDA loading model tensors 16.51 GiB cached
+ds4: CUDA loading model tensors 24.53 GiB cached
+ds4: CUDA loading model tensors 29.87 GiB cached
+ds4: CUDA loading model tensors 32.54 GiB cached
+ds4: CUDA loading model tensors 42.99 GiB cached
+ds4: CUDA loading model tensors 48.02 GiB cached
+ds4: CUDA loading model tensors 57.83 GiB cached
+ds4: CUDA loading model tensors 65.25 GiB cached
+ds4: CUDA loading model tensors 72.67 GiB cached
+ds4: CUDA loading model tensors 80.09 GiB cached
+ds4: CUDA loading model tensors 87.51 GiB cached
+ds4: CUDA loading model tensors 94.93 GiB cached
+ds4: CUDA loading model tensors 97.40 GiB cached
+ds4: CUDA loading model tensors 104.33 GiB cached
+ds4: materialize base: funded 87/87 promote units (0 unfunded), populated 87 (105.75 GiB), ready 0, import 0, mapped-policy 0, lazy-policy 0, failed 0
+ds4: CUDA startup model cache prepared 105.75 GiB of tensor spans in 163.395s
+ds4: model source base [primary]: map 105.76 GiB, device 105.84 GiB, host-pinned 0.00 GiB (/models/DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf)
+ds4: model-source ledger reconciled: 7 weight classes x 2 domains == census cells (1 sources)
+ds4: range plan base: model 87/87 planned, derived 0/0, q8 0/0, multi 0, refused 0
+ds4: cuda backend initialized for graph diagnostics
+ds4-server-rs: V4.1 route: ctx=524288 MTP=auto verify=0 prefix_reuse=exact
+family: deepseek4-v41-flash
+requested: reuse=auto max_seqs=auto mtp=auto ctx=524288 floor=4G disk=true
+effective: reuse=exact max_seqs=1 mtp=auto weights=true ctx=524288 floor=4G disk=true
+qualified: reuse=qualified disk=qualified mtp=qualified banks=qualified ctx=None prompt=None
+note: recorded Spark gates cover greedy single-request embedded speculation with decode graphs (56-token and 1,100-token byte-identical runs and matching engine traces); the sampling profile is not qualified; the artifact fixes the draft block and verification width is scheduled per round (--mtp-draft is unsupported; --dspark-verify pins verification); native prompt-end exact prefix reuse and its KVC disk checkpoint are qualified; --prefix-reuse off|exact|auto controls live and disk reuse (--no-kv-reuse aliases off); partial reuse, banks and session snapshots are unavailable; context comes from model metadata, --ctx is rejected
+ds4: [v41] engram rows: io_uring (one submit per round, depth 512)
+disk KV identity: local-file-stat-v1 d0502fb7c92552154ada9312945a2b0001654e2a3a7b918efbf6f88149963a69 (file metadata, not full-content attestation)
+ds4-server-rs: listening on 127.0.0.1:30000 model_id=deepseek-v4.1-flash engine=open host_vocab=yes (host continuation registry + incremental live DSML tool stream + corrective retry)

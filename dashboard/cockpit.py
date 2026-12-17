@@ -273,7 +273,7 @@ UNITS = ("qwen38-sglang.service", "qwen38-flash.service", "qwen38-image.service"
          "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
          "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
          "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", "qwen38-qwen4-35b.service",
-         "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service",
+         "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", "qwen38-deepseek-v41.service",
          "qwen38-embed.service", "qwen38-clipstral.service", "qwen38-ocr.service", "qwen38-keepalive.service")
 # The speech lane (install-speech.sh): Qwen3-ASR and Kokoro on the CPU, beside whichever engine serves. It is
 # none of the engines that take the GPU in turn (lifecycle.ENGINE_UNITS, UNITS above): no Load, no boot to
@@ -294,7 +294,8 @@ SGL_CONTAINERS = ("qwen38-sglang", "qwen38-flash", "qwen38-lfm25", "qwen38-inkli
 SGL_TEXT_CONTAINERS = tuple(c for c in SGL_CONTAINERS if c != "qwen38-ocr")
 CONTAINERS = SGL_CONTAINERS + ("qwen38-kolibri", "qwen38-nemotron", "qwen38-nemotron-super", "qwen38-flash-local",
                                "qwen38-ornith-122b", "qwen38-flash-unsloth", "qwen38-transcribe", "qwen38-lfm3",
-                               "qwen38-qwen4-35b-fp8", "qwen38-cyber-frost-35b", "qwen38-embed", "qwen38-clipstral")
+                               "qwen38-qwen4-35b-fp8", "qwen38-cyber-frost-35b", "qwen38-deepseek-v41", "qwen38-embed",
+                               "qwen38-clipstral")
 
 UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-flash.service": "qwen38-flash",
@@ -311,6 +312,7 @@ UNIT2CONT = {"qwen38-sglang.service": "qwen38-sglang",
              "qwen38-qwen4-35b.service": "qwen38-qwen4-35b",
              "qwen38-qwen4-35b-fp8.service": "qwen38-qwen4-35b-fp8",
              "qwen38-cyber-frost-35b.service": "qwen38-cyber-frost-35b",
+             "qwen38-deepseek-v41.service": "qwen38-deepseek-v41",
              "qwen38-embed.service": "qwen38-embed",
              "qwen38-clipstral.service": "qwen38-clipstral",
              "qwen38-ocr.service": "qwen38-ocr"}
@@ -947,6 +949,21 @@ def collect_containers():
 
 
 MEM_FLOOR_GIB = float(os.environ.get("COCKPIT_MEM_FLOOR_GIB", "3.0"))
+# The floor while the DeepSeek V4.1 Flash 1214 lane serves: its model alone holds 105.8 GiB, which left 9.5 GiB available
+# once it served, and each of its largest requests took 2.6 to 2.7 GiB of what was left (prompts of 204,660 to 518,269
+# tokens, 4.26 GiB at the lowest; the reference box, 2026-12-17), where the box froze at about 0.8 to 1 GiB. Its engine
+# admits a request with twice its peak available, 4.8 GiB for a prompt of its window: one admitted at that edge goes down
+# to about 2.1 GiB, which the other lanes' floor of 3 GiB would stop. This lane's is 2 GiB, 1 GiB above the freeze.
+# COCKPIT_DS4_MEM_FLOOR_GIB moves it.
+DS4_MEM_FLOOR_GIB = float(os.environ.get("COCKPIT_DS4_MEM_FLOOR_GIB", "2.0"))
+
+
+def mem_floor_gib() -> float:
+    """The memory floor in force: the DeepSeek lane's while it holds the text port (from its boot to its stop), the
+    other lanes' else. The one place both the floor's decision and the proxy's hold read it, and the page shows it."""
+    return DS4_MEM_FLOOR_GIB if ds4_serving() else MEM_FLOOR_GIB
+
+
 MEM_FLOOR = {"last_abort": None, "aborts": 0, "last_reason": "", "last_try": None, "last_via": None, "last_said": ""}
 # The floor's pause between two stops; the proxy refuses new generations for as long after one (v1.40.3).
 MEM_FLOOR_COOLDOWN_S = 60.0
@@ -1321,7 +1338,7 @@ def engine_abort_all(timeout: float = 8.0, why: str = "", floor: bool = True) ->
     body = {"why": why or ("memory floor" if floor else "Abort all, from the cockpit"),
             "kind": "floor" if floor else "operator"}
     if floor:
-        body.update(floor_gib=MEM_FLOOR_GIB, hold_s=MEM_FLOOR_COOLDOWN_S)
+        body.update(floor_gib=mem_floor_gib(), hold_s=MEM_FLOOR_COOLDOWN_S)
     req = urllib.request.Request(PROXY_BASE + "/proxy/stop", method="POST", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json",
                                           "Authorization": f"Bearer {api_key()}"})
@@ -1339,9 +1356,13 @@ def engine_abort_all(timeout: float = 8.0, why: str = "", floor: bool = True) ->
         # stop that found only those said "no generation ran through the proxy" and no word of them (the 7th review of
         # v1.43.0, 2026-11-04)
         left = f" ({done['finishing']} finished answer(s) left to go out whole)" if done["finishing"] else ""
-        if kolibri_serving() or nemotron_serving() or llamacpp_serving() or tensorfold_serving():
+        if kolibri_serving() or nemotron_serving() or llamacpp_serving() or tensorfold_serving() or ds4_serving():
             if done["stopped"]:
                 return done
+            if ds4_serving():
+                raise RuntimeError(f"no generation ran through the proxy{left}, and {ds4_lane_name()}'s ds4-dfm-rs has "
+                                   "no route that aborts one sent to it straight: it ends a request whose client closes "
+                                   "its connection (stopping the lane stops them)")
             if llamacpp_serving():
                 raise RuntimeError(f"no generation ran through the proxy{left}, and {llamacpp_lane_name()}'s llama.cpp has "
                                    "no route that aborts one sent to it straight (stopping the lane stops them)")
@@ -1367,6 +1388,9 @@ def engine_abort_all(timeout: float = 8.0, why: str = "", floor: bool = True) ->
                            f"(stopping the lane stops them), and {missed}")
     if llamacpp_serving():
         raise RuntimeError(f"{llamacpp_lane_name()}'s llama.cpp has no route that aborts its generations "
+                           f"(stopping the lane stops them), and {missed}")
+    if ds4_serving():
+        raise RuntimeError(f"{ds4_lane_name()}'s ds4-dfm-rs has no route that aborts its generations "
                            f"(stopping the lane stops them), and {missed}")
     if tensorfold_serving():
         raise RuntimeError(f"{tensorfold_lane_name()}'s TensorFold has no route that aborts all its generations "
@@ -1400,8 +1424,17 @@ def floor_said(done: dict) -> str:
 # the requests it serves and defers and its draft's among them; no gauge of its KV cache, whose size is its window.
 FLASH_UNSLOTH_UNIT = "qwen38-flash-unsloth.service"
 FLASH_UNSLOTH_UNIT_PATH = SYSTEMD_DIR / FLASH_UNSLOTH_UNIT
+# The DeepSeek V4.1 Flash 1214 lane (beta) is served by ds4-dfm-rs, a family of its own (DS4_LANES, below the TensorFold
+# lanes'); its unit's constants are declared here, before the code that reads them.
+DEEPSEEK_V41_UNIT = "qwen38-deepseek-v41.service"
+DEEPSEEK_V41_UNIT_PATH = SYSTEMD_DIR / DEEPSEEK_V41_UNIT
 # each lane's container, lane and served model, by unit: the family's one table
 LLAMACPP_LANES = {FLASH_UNSLOTH_UNIT: ("qwen38-flash-unsloth", "flash-unsloth", "qwen3.8-flash-next-unsloth")}
+
+
+def llamacpp_unit_path(unit) -> Path:
+    """Where a llama.cpp lane's unit is installed, read at each call (the tests move the paths)."""
+    return {FLASH_UNSLOTH_UNIT: FLASH_UNSLOTH_UNIT_PATH}.get(unit) or SYSTEMD_DIR / str(unit)
 # each lane's targets and the precision each serves, by the folder of its repository that holds the GGUF its engine
 # loads (its unit's -m, its /props model_path): Unsloth's dynamic GGUF UD-Q4_K_XL and UD-IQ3_XXS, the n-gram table of
 # both in IQ4_NL (v1.49), as install-flash-unsloth.sh pins their parts (FLASH_UNSLOTH_PART1, FLASH_UNSLOTH_IQ3_PART1)
@@ -1454,11 +1487,11 @@ FLASH_UNSLOTH_CANNOT = {
 }
 # the two of each llama.cpp lane, by its unit
 LLAMACPP_CANNOT = {FLASH_UNSLOTH_UNIT: FLASH_UNSLOTH_CANNOT}
-# The text lanes on another engine than SGLang, vLLM's and llama.cpp's: with lc.TEXT_UNITS, every text lane, as the
-# image and video views ask which one holds the GPU (llm_lane). One tuple, named for its family, where two copies of
-# it were written inline (tests/test_lane_lists_whole.py holds it to that family, v1.48).
+# The text lanes on another engine than SGLang, vLLM's, llama.cpp's, TensorFold's and ds4-dfm-rs's: with lc.TEXT_UNITS,
+# every text lane, as the image and video views ask which one holds the GPU (llm_lane). One tuple, named for its family,
+# where two copies of it were written inline (tests/test_lane_lists_whole.py holds it to that family, v1.48).
 OTHER_TEXT_UNITS = (KOLIBRI_UNIT, NEMOTRON_UNIT, NEMOTRON_SUPER_UNIT, FLASH_LOCAL_UNIT, ORNITH_UNIT, FLASH_UNSLOTH_UNIT,
-                    LFM3_UNIT, "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service")
+                    LFM3_UNIT, "qwen38-qwen4-35b-fp8.service", "qwen38-cyber-frost-35b.service", DEEPSEEK_V41_UNIT)
 
 
 def llamacpp_serving_unit() -> str | None:
@@ -1735,6 +1768,163 @@ def tensorfold_engine_info(models: list | None = None):
     return {"node_id": "local", "info": slim,
             "prompt_ceiling_tokens": proxy_prompt_ceiling(served or None, int(window or 0)),
             "served_target": TENSORFOLD_LANES[unit][1] if unit else None}
+
+
+# ── The DeepSeek V4.1 Flash 1214 lane: ds4-dfm-rs on the text port ─────────────────────────────────────────────────
+# The DeepSeek V4.1 Flash 1214 lane (beta), on ds4-dfm-rs's own server (install-deepseek-v41.sh): none of the routes the
+# SGLang belts read (/v1/loads, /server_info, /flush_cache, /abort_request), nor llama.cpp's /health or /props. It has no
+# /health at all (404), no route that counts tokens, flushes its cache or aborts a request: it ends a request whose
+# client closes its connection, which is how the proxy stops one. It has no key of its own either: it listens on the
+# loopback alone and the proxy in front of it asks the box's key, so the cockpit sends it none. Its port opens only once
+# its model is loaded, about 3 minutes after its start; from then on GET /v1/models answers, generating nothing, and
+# /metrics serves its counters as ds4_*: the requests it holds (ds4_requests_inflight, the one it runs and those queued
+# behind it) and those queued (ds4_queue_depth), and per finished request the prompt tokens it computed and those its KV
+# gave back, the tokens it decoded and its decode steps (its serve.rs and metrics.rs). One request at a time (max_seqs=1)
+# on the model's window, which no flag of its unit sets (ds4-dfm-rs refuses --ctx): 524,288 tokens, which its installer
+# writes in the model's header (THE WINDOW in install-deepseek-v41.sh), the window its clients are given too. It keeps
+# the KV of the conversation it serves, and writes it to a checkpoint on the disk (/kv) when another request comes.
+DS4_LANES = {DEEPSEEK_V41_UNIT: ("qwen38-deepseek-v41", "deepseek-v41", "deepseek-v4.1-flash")}
+DS4_LANE_NAME = {DEEPSEEK_V41_UNIT: "the DeepSeek V4.1 Flash 1214 lane"}
+DS4_SERVED = frozenset(lane[2] for lane in DS4_LANES.values())
+DS4_WINDOW = 524_288
+DS4_READY_ENTER: dict = {}
+_DS4_SAMPLE = re.compile(r"^(ds4_[a-z_]+)(\{[^}]*\})?\s+(\S+)\s*$", re.M)
+# What the lane has no route for, refused here as the page refuses it (base.js, DEEPSEEK_V41_CANNOT)
+DEEPSEEK_V41_CANNOT = {
+    "flush_cache": "The DeepSeek V4.1 Flash 1214 lane has no cache flush route: ds4-dfm-rs keeps its conversations' KV itself, on the disk.",
+    "fit_opencode": "The DeepSeek V4.1 Flash 1214 lane's opencode limits are its own: the 512K window it gives its clients decides them, not its pool.",
+}
+DS4_CANNOT = {DEEPSEEK_V41_UNIT: DEEPSEEK_V41_CANNOT}
+
+
+def ds4_serving_unit() -> str | None:
+    """The ds4-dfm-rs lane that holds the text port now (from its boot to its stop), or None."""
+    with LIFE_LOCK:
+        states = LIFE.get("states") or {}
+        return next((u for u in DS4_LANES if states.get(u) in lc.BUSY_STATES), None)
+
+
+def ds4_serving() -> bool:
+    """True while the DeepSeek lane holds the text port."""
+    return ds4_serving_unit() is not None
+
+
+def ds4_lane_name() -> str:
+    """The ds4-dfm-rs lane that serves, in a sentence ("the lane" when none serves any more)."""
+    return DS4_LANE_NAME.get(ds4_serving_unit(), "the lane")
+
+
+def ds4_cannot(name: str) -> str | None:
+    """Why an action is refused while the DeepSeek lane serves, in that lane's name, or None."""
+    return DS4_CANNOT.get(ds4_serving_unit(), {}).get(name)
+
+
+def ds4_get(path: str, timeout: float) -> bytes:
+    """A GET to ds4-dfm-rs on the text port, with no key: it has none, and none is sent to it."""
+    with urllib.request.urlopen(ENGINE_BASE + path, timeout=timeout) as r:
+        return r.read(2_000_000)
+
+
+def ds4_healthy() -> bool:
+    """Whether ds4-dfm-rs serves: GET /v1/models answers 200 (it has no /health, which answers 404), generating nothing.
+    Its port is closed while its model loads, so no answer is no answer."""
+    try:
+        ds4_get("/v1/models", 3)
+        return True
+    except Exception:  # noqa: BLE001 (no answer is the answer)
+        return False
+
+
+def ds4_metrics_facts(text: str) -> dict:
+    """What the cockpit reads off ds4-dfm-rs's /metrics: the requests it holds (running and queued, its
+    requests_inflight counted from a request's arrival to its end) and those queued (its queue_depth, until one starts),
+    the tokens it decoded and its decode steps, each counted when a request ends."""
+    out = {"inflight": 0, "queued": 0, "decoded": None, "steps": None}
+    for name, _labels, value in _DS4_SAMPLE.findall(text or ""):
+        try:
+            v = float(value)
+        except ValueError:
+            continue
+        if v != v or v in (float("inf"), float("-inf")):
+            continue
+        if name == "ds4_requests_inflight":
+            out["inflight"] = int(v)
+        elif name == "ds4_queue_depth":
+            out["queued"] = int(v)
+        elif name == "ds4_tokens_decoded_total":
+            out["decoded"] = v
+        elif name == "ds4_decode_steps_total":
+            out["steps"] = v
+    return out
+
+
+def ds4_load(timeout: float = 3.0):
+    """The DeepSeek lane's load in the /get_load shape the rest of the cockpit reads: its requests in flight (the one it
+    runs and those queued behind it) and those queued, from its /metrics, and the tokens a decode step gave over the last
+    seconds (its multi-token prediction's, read as a draft's acceptance: its decoded tokens per step). No pool and no
+    prompt progress: ds4-dfm-rs publishes neither."""
+    f = ds4_metrics_facts(ds4_get("/metrics", timeout).decode("utf-8", "replace"))
+    accept = (spec_accept_len(f["decoded"] - f["steps"], f["steps"], time.time())
+              if f["decoded"] is not None and f["steps"] is not None else None)
+    return [{"dp_rank": 0, "num_reqs": f["inflight"], "num_waiting_reqs": f["queued"],
+             "num_tokens": 0, "num_used_tokens": 0, "num_pending_tokens": 0,
+             "accept_len": accept, "gen_tokens": f["decoded"], "prefix_queries": None, "finished": None,
+             "preemptions": None}]
+
+
+def _ds4_log(container: str) -> list[str]:
+    """The lane's container log: a new container at every start, so it is this boot's."""
+    return run(["docker", "logs", "--tail", "300", container], timeout=6, merge_err=True).splitlines()
+
+
+def ds4_engine_state(unit: str, *, active: str, sub: str, prev_state: str | None,
+                     enter_key: str) -> tuple:
+    """(state, boot, running) for the DeepSeek lane, from its own facts, as a TensorFold lane's: its container, its GET
+    /v1/models (no /health), and its boot read in its log while it does not answer: its port opens only once loaded."""
+    container = DS4_LANES[unit][0]
+    running = bool(container_id(container))
+    healthy = running and ds4_healthy()
+    UNHEALTHY_TICKS[unit] = 0 if healthy else UNHEALTHY_TICKS.get(unit, 0) + 1
+    served_here = DS4_READY_ENTER.get(unit) == enter_key and enter_key != "0"
+    boot = {"stage": None, "fired_up": False, "done": []}
+    if running and not healthy:
+        if served_here:
+            boot = {"stage": "warming-up", "fired_up": True, "done": list(lc.DS4_STAGES)}
+            healthy = UNHEALTHY_TICKS[unit] < 3
+        else:
+            boot = boot_kept(unit, enter_key, _ds4_log(container), lc.parse_ds4_boot_log)
+    st = lc.derive_state(unit_active=active, unit_sub=sub, container_running=running,
+                         healthy=healthy, boot=boot)
+    if st["state"] == "degraded" and prev_state not in ("ready", "degraded"):
+        st["state"] = "warming-up"
+    if st["state"] == "ready":
+        DS4_READY_ENTER[unit] = enter_key
+    return st, boot, running
+
+
+def ds4_engine_info(models: list | None = None):
+    """The engine panel's facts for the DeepSeek lane, in the names SGLang's /server_info gives them: what it serves and
+    its window (/v1/models, its context_length), the one request it runs at a time, and the format of its weights.
+    ds4-dfm-rs publishes no version and no pool (its KV is the conversation it serves). models: /v1/models when the
+    caller has just read it."""
+    if models is None:
+        models = json.loads(ds4_get("/v1/models", 10) or b"{}").get("data") or [{}]
+    first = models[0] if models and isinstance(models[0], dict) else {}
+    served = str(first.get("id") or "")
+    unit = next((u for u, lane in DS4_LANES.items() if lane[2] == served), None)
+    window = first.get("context_length") if isinstance(first.get("context_length"), int) else None
+    slim = {"model_path": unit_target(unit).get("model") if unit else None,
+            "served_model_name": served or None,
+            "context_length": window,
+            "max_total_num_tokens": DS4_WINDOW if unit else None,
+            "max_running_requests": 1 if unit else None,
+            "kv_cache_dtype": None,
+            "quantization": "hVQ" if unit else None,
+            "speculative_algorithm": None,
+            "version": None}
+    return {"node_id": "local", "info": slim,
+            "prompt_ceiling_tokens": proxy_prompt_ceiling(served or None, int(window or 0)),
+            "served_target": DS4_LANES[unit][1] if unit else None}
 
 
 # ── The NVIDIA Nemotron Transcribe lane: llama-server on a port of its own ──────────────────────────────────────
@@ -2125,11 +2315,11 @@ def llamacpp_engine_info(models: list | None = None):
     meta = models[0].get("meta") if isinstance(models[0].get("meta"), dict) else {}
     window = (props.get("default_generation_settings") or {}).get("n_ctx") or meta.get("n_ctx")
     text = ""
-    if unit == FLASH_UNSLOTH_UNIT:
+    if unit in LLAMACPP_LANES:
         try:
             # the unit's lines, its comments left out: its header comment says "-m naming", and the whole-file
             # reads below would take that -m for the engine's (lanes.sh and conformity.py strip them too)
-            text = "\n".join(_real_unit_lines(FLASH_UNSLOTH_UNIT_PATH.read_text(errors="replace")))
+            text = "\n".join(_real_unit_lines(llamacpp_unit_path(unit).read_text(errors="replace")))
         except OSError:
             text = ""
     ctx, kv, draft = (re.search(r" -c (\d+)", text), re.search(r" -ctk (\S+)", text),
@@ -2170,7 +2360,7 @@ def collect_engine_fast():
         # the Kolibri and Nemotron lanes' vLLM answers none of SGLang's load routes (404, twice a second)
         load = (kolibri_load(timeout=3) if kolibri_serving() else nemotron_load(timeout=3) if nemotron_serving()
                 else llamacpp_load(timeout=3) if llamacpp_serving() else tensorfold_load(timeout=3) if tensorfold_serving()
-                else engine_load(timeout=3))
+                else ds4_load(timeout=3) if ds4_serving() else engine_load(timeout=3))
     except Exception as e:  # noqa: BLE001
         load = None
         if vllm_answered("load", e):
@@ -2203,16 +2393,17 @@ def collect_engine_fast():
         # pass since v1.40.1: it then answers from the server's state (503 while it starts).
         # So it is only asked when the engine has nothing to do: every 2 s until it answers
         # 200, then every 30 s; the 90 s canary remains the probe that tells a wedged
-        # scheduler from a healthy one.
+        # scheduler from a healthy one. ds4-dfm-rs has no /health (404): its GET /v1/models, which generates nothing.
         try:
-            urllib.request.urlopen(ENGINE_BASE + "/health", timeout=4).read()
+            urllib.request.urlopen(ENGINE_BASE + ("/v1/models" if ds4_serving() else "/health"), timeout=4).read()
             HEALTH["ok"] = True
         except Exception:  # noqa: BLE001
             HEALTH["ok"] = False
         HEALTH["ts"] = now
     healthy = HEALTH["ok"]
     avail = mem_available_gib()
-    abort, reason = lc.decide_mem_floor(avail_gib=avail, floor_gib=MEM_FLOOR_GIB, num_reqs=num_reqs,
+    floor_gib = mem_floor_gib()
+    abort, reason = lc.decide_mem_floor(avail_gib=avail, floor_gib=floor_gib, num_reqs=num_reqs,
                                         last_abort_ts=MEM_FLOOR["last_try"], now=time.time(),
                                         cooldown_s=MEM_FLOOR_COOLDOWN_S)
     if abort:
@@ -2255,7 +2446,7 @@ def collect_engine_fast():
         canary_inflight = METRICS.inflight is not None and now - METRICS.inflight < 60
     return {"node_id": "local", "load": load, "healthy": healthy, "canary_inflight": canary_inflight,
             "prompt": lc.prompt_progress(PROMPT_STATE, now),
-            "mem_floor": {"gib": MEM_FLOOR_GIB, "avail_gib": avail, "aborts": MEM_FLOOR["aborts"],
+            "mem_floor": {"gib": floor_gib, "avail_gib": avail, "aborts": MEM_FLOOR["aborts"],
                           "last_abort": MEM_FLOOR["last_abort"], "via": MEM_FLOOR["last_via"],
                           "said": MEM_FLOOR["last_said"]}}
 
@@ -2314,6 +2505,8 @@ def collect_engine_info():
         return llamacpp_engine_info()
     if tensorfold_serving():
         return tensorfold_engine_info()
+    if ds4_serving():
+        return ds4_engine_info()
     # 10 s, not 6: SGLang's event loop stalls under a long prefill and a late answer is
     # far better than none (measured 30/08: three timeouts in a row at 6 s while the same
     # endpoint answered in 0.19 s between two requests).
@@ -2544,6 +2737,12 @@ def collect_canary():
     if not ready and tf:
         return {"node_id": "local", **CANARY, "skipped": True,
                 "why": f"{TENSORFOLD_LANE_NAME[tf]} is checked by TensorFold's own /health, not by a generation"}
+    # ds4-dfm-rs serves one request at a time and keeps the KV of the conversation it serves: a probe between two turns
+    # of a client would have it write that KV to the disk and read it back for the client's next turn
+    ds4 = next((u for u in DS4_LANES if states.get(u) in ("ready", "degraded")), None)
+    if not ready and ds4:
+        return {"node_id": "local", **CANARY, "skipped": True,
+                "why": f"{DS4_LANE_NAME[ds4]} is checked by ds4-dfm-rs's GET /v1/models, not by a generation"}
     why = ("this cockpit is a dry run" if DRY_RUN else "no text engine is ready" if not ready
            else "an action is running" if JOB_LOCK.locked() else "requests are running" if busy
            else "a client was active in the last minute" if recent else "")
@@ -2609,9 +2808,10 @@ def engine_metrics_read(timeout: float = 4.0):
     """One read of the serving engine's counters and the levels it showed with them, or
     None: no engine, no answer in time, or a page of no engine's. With the key: llama.cpp asks
     it on /metrics (v1.48), and SGLang and the vLLM lanes' middleware, which exempt /metrics
-    from it, read past it."""
+    from it, read past it. ds4-dfm-rs has no key, and is sent none."""
     try:
-        req = urllib.request.Request(ENGINE_BASE + "/metrics", headers={"Authorization": f"Bearer {api_key()}"})
+        req = urllib.request.Request(ENGINE_BASE + "/metrics",
+                                     headers={} if ds4_serving() else {"Authorization": f"Bearer {api_key()}"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             text = r.read(4_000_000).decode("utf-8", "replace")
         counters = em.parse(text)
@@ -2695,7 +2895,7 @@ def collect_engine_metrics():
     """5 s tier: the serving engine's counters over the last 5 minutes."""
     # the vLLM lanes' too: engine_metrics.py reads their names, and a key taken among the SGLang
     # lanes alone never asked them for a page (found in review, 2026-10-20)
-    key = serving_text_key(lc.TEXT_UNITS + VLLM_UNITS + tuple(LLAMACPP_LANES) + tuple(TENSORFOLD_LANES))
+    key = serving_text_key(lc.TEXT_UNITS + VLLM_UNITS + tuple(LLAMACPP_LANES) + tuple(TENSORFOLD_LANES) + tuple(DS4_LANES))
     if key is None:
         return {"node_id": "local", "lane": None}
     started = time.time()
@@ -3129,7 +3329,8 @@ def collect_opencode():
         if key == "real":
             for prov, pv in (cfg.get("provider") or {}).items():
                 if prov not in ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
-                                "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b"):
+                                "flash-unsloth", "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b",
+                                "deepseek-v41"):
                     continue
                 for mid, mv in (pv.get("models") or {}).items():
                     lim = mv.get("limit") or {}
@@ -3156,7 +3357,8 @@ def collect_opencode():
                 "qwen3.8-flash-next-fp4": "flash-local", "ornith-1.5-122b": "ornith-122b",
                 "qwen3.8-flash-next-unsloth": "flash-unsloth", "lfm2.5-24b-a2b": "lfm25",
                 "lfm3-1.7b": "lfm3", "inkling-2-mini": "inkling", "qwen4-35b-a3b": "qwen4-35b",
-                "qwen4-35b-a3b-fp8": "qwen4-35b-fp8", "cyber-frost-35b-fp8": "cyber-frost-35b"}.get(served)
+                "qwen4-35b-a3b-fp8": "qwen4-35b-fp8", "cyber-frost-35b-fp8": "cyber-frost-35b",
+                "deepseek-v4.1-flash": "deepseek-v41"}.get(served)
         lim = (out["real"]["limits"] or {}).get(f"{prov}/{served}") if prov else None
         if lim and lim.get("context"):
             ctx, outp = int(lim["context"]), int(lim.get("output") or 0)
@@ -3167,6 +3369,12 @@ def collect_opencode():
             # the pool. The flash lane fails only the first, the FP8 lane only the second.
             ceiling = ((STATE.get("engine_info") or {}).get("data") or {}).get("prompt_ceiling_tokens") or 0
             prompt_cap = min(usable, ceiling) if ceiling else usable
+            if served in DS4_SERVED:
+                # the proxy measures no prompt on ds4-dfm-rs (keepalive-proxy.py, v6.73: it has no tokenizer route, and
+                # refuses a prompt past its window itself) and its pool is its window: the DeepSeek lane's whole budget,
+                # no 8 % off it. Judged against 92 % of it, the limits its tools write for either OpenCode read
+                # "opencode asks for more than this engine can hold" on the reference box (2026-12-17)
+                usable = prompt_cap = pool
             window = int(info.get("context_length") or 0)
             verdict = fit_verdict(ctx, outp, usable, prompt_cap, window, inp, opencode_major_choice())
             out["fit"] = {"pool": pool, "worst": fit_worst(verdict, ctx, outp),
@@ -3865,7 +4073,7 @@ def unit_target(unit: str) -> dict:
         # takes files, not a repository and a revision): the repository its folder names, and the target the folder
         # of that repository names (two quantizations of one repository, v1.49)
         try:
-            text = FLASH_UNSLOTH_UNIT_PATH.read_text(errors="replace")
+            text = llamacpp_unit_path(unit).read_text(errors="replace")
         except OSError:
             return {"model": None, "target": None}
         m = re.search(r"\s-m\s+(/root/\.cache/huggingface/hub/models--([^/\s]+)/snapshots/[0-9a-f]{40}/\S*)", "\n".join(_real_unit_lines(text)))
@@ -3881,6 +4089,17 @@ def unit_target(unit: str) -> dict:
         m = re.search(r"\sserve\s+/model/models--([^/\s]+)/snapshots/[0-9a-f]{40}", "\n".join(_real_unit_lines(text)))
         model = m.group(1).replace("--", "/") if m else None
         return {"model": model, "target": TENSORFOLD_LANES[unit][1] if model else None}
+    if unit in DS4_LANES:
+        # one checkpoint, one target: the pack its installer pins (registry.PIN_MODELS), once its unit runs ds4-dfm-rs's
+        # server on the model it mounts (-m /models/<file>.gguf): it names files in a folder of their own, not a
+        # repository in a cache
+        try:
+            text = "\n".join(_real_unit_lines(DEEPSEEK_V41_UNIT_PATH.read_text(errors="replace")))
+        except OSError:
+            return {"model": None, "target": None}
+        ours = "/ds4-server" in text and re.search(r"\s-m\s+/models/\S+\.gguf", text)
+        return {"model": rg.PIN_MODELS[TARGET_PIN[DS4_LANES[unit][1]]] if ours else None,
+                "target": DS4_LANES[unit][1] if ours else None}
     if unit == TRANSCRIBE_UNIT:
         # one checkpoint, one target: the repository of the GGUF its engine's -m names in the cache's snapshot
         try:
@@ -4139,10 +4358,11 @@ def cgroup_reads(cg: Path | None) -> dict:
 
 def checkpoint_bytes(unit: str) -> int | None:
     """The bytes of the weight files in the snapshot a lane's unit names, None for a lane that loads a part of its
-    repository (the GGUF, video and H3-Image lanes, and the TensorFold lanes, which load the files their view links) or a
-    checkpoint that cannot be found."""
+    repository (the GGUF, video and H3-Image lanes, and the TensorFold lanes, which load the files their view links), the
+    DeepSeek lane, whose files are in a folder of their own, or a checkpoint that cannot be found."""
     what = unit_target(unit)
-    if what.get("target") in ("video", "image-h3", "transcribe") or unit in LLAMACPP_LANES or unit in TENSORFOLD_LANES:
+    if (what.get("target") in ("video", "image-h3", "transcribe") or unit in LLAMACPP_LANES or unit in TENSORFOLD_LANES
+            or unit in DS4_LANES):
         return None
     try:
         text = (UNIT_PATHS.get(unit) or on_demand_unit_path(unit)).read_text(errors="replace")
@@ -4325,6 +4545,7 @@ def collect_lifecycle():
         is_llamacpp = unit in LLAMACPP_LANES      # llama.cpp's: the Unsloth GGUF lane
         is_transcribe = unit == TRANSCRIBE_UNIT   # llama.cpp's too, on a port of its own
         is_tensorfold = unit in TENSORFOLD_LANES  # TensorFold's: the Qwen4 35B-A3B FP8 and Cyber-Frost 35B FP8 lanes
+        is_ds4 = unit in DS4_LANES                # ds4-dfm-rs's: the DeepSeek V4.1 Flash 1214 lane
         # Every lane installed on demand (lane_registry.py's list, each with its own installer;
         # install.sh's two text lanes are the box's own) is a lane a box may not hold: absent, it
         # has no card, no pill and no gate, and its Start is refused before any sudo command
@@ -4333,7 +4554,8 @@ def collect_lifecycle():
         if unit in on_demand_lanes() and not on_demand_unit_path(unit).exists():
             continue                    # not installed: no card, no pill, no gate
         # the lanes the cockpit follows on their own facts, not the SGLang text belts
-        own_facts = is_image or is_video or is_kolibri or is_nemotron or is_llamacpp or is_transcribe or is_tensorfold
+        own_facts = (is_image or is_video or is_kolibri or is_nemotron or is_llamacpp or is_transcribe or is_tensorfold
+                     or is_ds4)
         # The checkpoint the unit names, read once per unit and per poll; and the one this
         # activation booted, kept from its start: a switch during a boot rewrites the unit,
         # whose file then names the NEXT start's checkpoint, and the boot landed in that
@@ -4376,6 +4598,10 @@ def collect_lifecycle():
                 enter_key=d.get("ActiveEnterTimestampMonotonic", "0"))
         elif is_tensorfold:
             st, boot, running = tensorfold_engine_state(
+                unit, active=active, sub=d.get("SubState", "?"), prev_state=prev.get(unit),
+                enter_key=d.get("ActiveEnterTimestampMonotonic", "0"))
+        elif is_ds4:
+            st, boot, running = ds4_engine_state(
                 unit, active=active, sub=d.get("SubState", "?"), prev_state=prev.get(unit),
                 enter_key=d.get("ActiveEnterTimestampMonotonic", "0"))
         else:
@@ -4657,7 +4883,8 @@ def collect_lifecycle():
             served_target = ("image-turbo" if served == IMAGE_TURBO_MODEL else "image") if served else None
         stages = (lc.VIDEO_STAGES if is_video else lc.IMAGE_STAGES if is_image else lc.KOLIBRI_STAGES if is_kolibri
                   else lc.NEMOTRON_STAGES if is_nemotron else lc.LLAMACPP_STAGES if is_llamacpp
-                  else lc.TRANSCRIBE_STAGES if is_transcribe else lc.TENSORFOLD_STAGES if is_tensorfold else lc.STAGES)
+                  else lc.TRANSCRIBE_STAGES if is_transcribe else lc.TENSORFOLD_STAGES if is_tensorfold
+                  else lc.DS4_STAGES if is_ds4 else lc.STAGES)
         engines[unit] = {"state": st["state"],
                          **configured,
                          "served_target": served_target,
@@ -4827,7 +5054,7 @@ def lane_prepared(lane: str):
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
             "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
-            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH,
+            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "deepseek-v41": DEEPSEEK_V41_UNIT_PATH,
             "embeddings": EMBED_UNIT_PATH, "clipstral": CLIPSTRAL_UNIT_PATH, "ocr": OCR_UNIT_PATH,
             "flash": UNIT_PATHS["qwen38-flash.service"], "27b": UNIT_PATHS["qwen38-sglang.service"]}[lane]
     try:
@@ -4867,6 +5094,24 @@ def lane_prepared(lane: str):
         # and the OCR lane's PDF reader, unpacked from its wheel into the folder its unit names
         pdf = re.search(r"--pdf-lib\s+(\S+)", text)
         return not pdf or (Path(pdf.group(1)) / "pypdfium2" / "__init__.py").is_file()
+    if lane == "deepseek-v41":
+        # ds4-dfm-rs's image by its digest, and what its unit mounts (install-deepseek-v41.sh): the model, its vision tower
+        # and the two Engram tables, each read-only by its own path and a file that is not empty (a link to another disk
+        # followed), the folder of its KV checkpoints, and the seccomp profile it runs under. Without one of them its
+        # start stops at its check of its files, or docker refuses the mount: its Load prepares the lane again
+        cmd = "\n".join(_real_unit_lines(text))
+        m = re.search(r"\S+@sha256:[0-9a-f]{64}", cmd)
+        files = re.findall(r"--mount type=bind,source=([^,\s]+),target=[^,\s]+,readonly", cmd)
+        kv = re.findall(r"--mount type=bind,source=([^,\s]+),target=/kv(?=\s)", cmd)
+        seccomp = re.findall(r"--security-opt seccomp=(\S+)", cmd)
+        try:
+            whole = (len(files) == 4 and all(Path(f).is_file() and Path(f).stat().st_size > 0 for f in files)
+                     and len(kv) == 1 and Path(kv[0]).is_dir()
+                     and len(seccomp) == 1 and Path(seccomp[0]).is_file() and Path(seccomp[0]).stat().st_size > 0)
+        except OSError:
+            whole = False
+        return bool(m) and whole and run(["docker", "image", "inspect", "--format", "{{.Id}}", m.group(0)],
+                                         timeout=10).strip().startswith("sha256:")
     if lane in ("flash-local", "ornith-122b", "flash-unsloth", "transcribe", "lfm25", "lfm3", "inkling", "qwen4-35b",
                 "qwen4-35b-fp8", "cyber-frost-35b"):
         # its image is pulled as published, by digest: the one digest its unit names (FP4-Local's and Ornith's one,
@@ -5124,7 +5369,7 @@ def collect_lanes_ready():
     runtime first when it is not)."""
     return {lane: lane_prepared(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                    "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
-                                                   "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "embeddings",
+                                                   "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "embeddings",
                                                    "clipstral", "ocr", "flash", "27b")}
 
 
@@ -5133,7 +5378,8 @@ UNIT_OF_LANE = {"image": "qwen38-image.service", "video": "qwen38-video.service"
                 "ornith-122b": ORNITH_UNIT, "flash-unsloth": FLASH_UNSLOTH_UNIT, "image-h3": "qwen38-image-h3.service",
                 "transcribe": TRANSCRIBE_UNIT, "lfm25": LFM25_UNIT, "lfm3": LFM3_UNIT, "inkling": INKLING_UNIT,
                 "qwen4-35b": QWEN4_35B_UNIT, "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service",
-                "cyber-frost-35b": "qwen38-cyber-frost-35b.service", "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
+                "cyber-frost-35b": "qwen38-cyber-frost-35b.service", "deepseek-v41": DEEPSEEK_V41_UNIT,
+                "flash": "qwen38-flash.service", "27b": "qwen38-sglang.service"}
 
 
 def served_snapshot(text: str, model: str, allow=None, rev: str | None = None):
@@ -5184,7 +5430,7 @@ def lane_startable(lane: str):
             "flash-unsloth": FLASH_UNSLOTH_UNIT_PATH, "image-h3": IMAGE_H3_UNIT_PATH,
             "transcribe": TRANSCRIBE_UNIT_PATH, "lfm25": LFM25_UNIT_PATH, "lfm3": LFM3_UNIT_PATH,
             "inkling": INKLING_UNIT_PATH, "qwen4-35b": QWEN4_35B_UNIT_PATH, "qwen4-35b-fp8": QWEN4_35B_FP8_UNIT_PATH,
-            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
+            "cyber-frost-35b": CYBER_FROST_35B_UNIT_PATH, "deepseek-v41": DEEPSEEK_V41_UNIT_PATH}.get(lane) or UNIT_PATHS[unit]
     try:
         text = path.read_text(errors="replace")
     except OSError:
@@ -5208,7 +5454,8 @@ def lane_startable(lane: str):
     # A llama.cpp lane's unit names its files by their paths in the cache (llama-server takes files, not a repository
     # and a revision), and its start checks them before its engine (llamacpp-files.sh, the head of its ExecStart): the
     # same files by the same rule here, a file there and not empty, and the check itself, without which every start of
-    # the unit is refused.
+    # the unit is refused. The DeepSeek lane's unit runs the same check on the files it mounts (its model, its vision
+    # tower, its two Engram tables and its seccomp profile).
     llama = re.search(r"check=(/\S+/llamacpp-files\.sh);.*?bash \"\$\$check\" \S+ \S+ (.+?) \|\| exit", text, re.S)
     if llama:
         if not Path(llama.group(1)).is_file():
@@ -5219,6 +5466,13 @@ def lane_startable(lane: str):
                     return False
             except OSError:
                 return False
+        # and each file its head checks by its path before its engine, as lanes.sh's unit_needs reads them: the DeepSeek
+        # lane's mark of its pins (install-deepseek-v41.sh), without which its start stops with exit 78. Read as
+        # startable without it, as the boot lane its Load skipped the switch that makes the mark, stopped the lane that
+        # served and started a unit that stopped again, its message sending back to the same Load (found in review,
+        # 2026-12-17)
+        if any(not Path(f).is_file() for f in re.findall(r'\[ -f "([^"$]+)" \] \|\| \{ echo "preflight:', text)):
+            return False
         return True
     # A TensorFold lane's engine reads its view, a folder of links its Load made to the files of the cache
     # (tensorfold-lane.sh), and its start checks that view before its engine (tensorfold-files.sh, the head of its
@@ -5324,7 +5578,8 @@ def collect_lanes_startable():
     """30 s tier: which side lanes can start as installed (their Start), lane_startable."""
     return {lane: lane_startable(lane) for lane in ("image", "video", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b",
                                                     "flash-unsloth", "image-h3", "transcribe", "lfm25", "lfm3", "inkling",
-                                                    "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "flash", "27b")}
+                                                    "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41", "flash",
+                                                    "27b")}
 
 
 def engine_table() -> dict:
@@ -5352,7 +5607,9 @@ def engine_table() -> dict:
         # the window the unit starts its engine with (FLASH_LOCAL_CONTEXT=1m, discussion #63), where the unit says it;
         # a llama.cpp lane's, one request's: its -c, shared with -kvu, or split between its requests without it
         m = re.search(r"--(?:max-model-len|context-length) (\d+)", "\n".join(_real_unit_lines(text)))
-        row["window"] = int(m.group(1)) if m else (tensorfold_window(text) if unit in TENSORFOLD_LANES else llamacpp_window(text))
+        # the DeepSeek lane's, the one its installer writes in the model: its engine takes no window flag (it refuses --ctx)
+        row["window"] = (int(m.group(1)) if m else DS4_WINDOW if unit in DS4_LANES
+                         else tensorfold_window(text) if unit in TENSORFOLD_LANES else llamacpp_window(text))
         try:
             row["pinned"] = en.runs_pin(unit, ei.inputs(str(path), str(CONFIG_DIR), hf, [], text=text)[1])
         except Exception:  # noqa: BLE001
@@ -5551,7 +5808,7 @@ SERVING_UNITS = {"qwen38-sglang.service", "qwen38-flash.service",
                  "qwen38-nemotron-super.service", "qwen38-flash-local.service", "qwen38-ornith-122b.service",
                  "qwen38-flash-unsloth.service", "qwen38-image-h3.service", "qwen38-transcribe.service",
                  "qwen38-lfm25.service", "qwen38-lfm3.service", "qwen38-inkling.service", QWEN4_35B_UNIT,
-                 QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT,
+                 QWEN4_35B_FP8_UNIT, CYBER_FROST_35B_UNIT, DEEPSEEK_V41_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT,
                  OCR_UNIT, AGENT_UNIT}
 # enable: an embed lane's Load makes it the boot lane of its own (beside every lane), the one verb
 # the cockpit's Load of a lane with no switch target needs (the switch enables the others); disable
@@ -5570,8 +5827,8 @@ def _lane_unit_texts() -> list[str]:
                  KOLIBRI_UNIT_PATH, NEMOTRON_UNIT_PATH, NEMOTRON_SUPER_UNIT_PATH, FLASH_LOCAL_UNIT_PATH,
                  ORNITH_122B_UNIT_PATH, FLASH_UNSLOTH_UNIT_PATH, IMAGE_UNIT_PATH, VIDEO_UNIT_PATH, IMAGE_H3_UNIT_PATH,
                  TRANSCRIBE_UNIT_PATH, LFM25_UNIT_PATH, LFM3_UNIT_PATH, INKLING_UNIT_PATH, QWEN4_35B_UNIT_PATH,
-                 QWEN4_35B_FP8_UNIT_PATH, CYBER_FROST_35B_UNIT_PATH, EMBED_UNIT_PATH, CLIPSTRAL_UNIT_PATH,
-                 OCR_UNIT_PATH):
+                 QWEN4_35B_FP8_UNIT_PATH, CYBER_FROST_35B_UNIT_PATH, DEEPSEEK_V41_UNIT_PATH, EMBED_UNIT_PATH,
+                 CLIPSTRAL_UNIT_PATH, OCR_UNIT_PATH):
         try:
             texts.append(path.read_text(errors="replace"))
         except OSError:
@@ -5620,7 +5877,8 @@ ACTIONS = {
                               "flash", "flash-nvda", "flash-uncensored", "flash-local", "image", "image-turbo",
                               "video", "kolibri", "kolibri-nvfp4", "nemotron", "nemotron-super", "ornith-122b",
                               "flash-unsloth", "flash-unsloth-iq3", "image-h3", "transcribe", "lfm25", "lfm3",
-                              "inkling", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b"]},
+                              "inkling", "qwen4-35b", "qwen4-35b-uncensored", "qwen4-35b-fp8", "cyber-frost-35b",
+                              "deepseek-v41"]},
         "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"]],
         # A switch can download a whole checkpoint (JOB_IDLE_S). Past its deadline the job's
         # whole process group is stopped (run_job): the download went on after the job said
@@ -5700,7 +5958,7 @@ ACTIONS["fetch"] = {
 # have pointed the boot at it (base.js, laneJourneySteps; review of v1.48.0, 2026-11-13).
 ACTIONS["clients"] = {
     "danger": "low",
-    "params": {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3"]},
+    "params": {"target": ["flash-local", "flash-unsloth", "flash-unsloth-iq3", "deepseek-v41"]},
     "argv": lambda p: ["bash", str(REPO_DIR / "switch-model.sh"), p["target"], "--clients"],
     "timeout": 300,
 }
@@ -5727,7 +5985,7 @@ def target_lane(target: str) -> str:
         return "inkling"
     if target in ("qwen4-35b", "qwen4-35b-uncensored"):
         return "qwen4-35b"
-    if target in ("qwen4-35b-fp8", "cyber-frost-35b"):
+    if target in ("qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41"):
         return target
     if target in ("embeddings", "clipstral", "ocr"):
         return target
@@ -5776,7 +6034,8 @@ TARGET_PIN = {"stock": "STOCK_REV", "uncensored": "UNC_REV", "fp8": "FP8_REV", "
               "image-h3": "IMAGE_H3_MODEL_PIN_REV", "transcribe": "TRANSCRIBE_REV", "lfm25": "LFM25_REV",
               "lfm3": "LFM3_REV", "inkling": "INKLING_REV", "qwen4-35b": "QWEN4_35B_REV",
               "qwen4-35b-uncensored": "QWEN4_35B_UNC_REV",
-              "qwen4-35b-fp8": "QWEN4_35B_FP8_REV", "cyber-frost-35b": "CYBER_FROST_35B_REV"}
+              "qwen4-35b-fp8": "QWEN4_35B_FP8_REV", "cyber-frost-35b": "CYBER_FROST_35B_REV",
+              "deepseek-v41": "DEEPSEEK_V41_REV"}
 # The Nemotron lanes load a drafter with the checkpoint, and their Download (the switch's --fetch)
 # fetches both: Library's state of such a target counts its drafter too. Bolt's read whole with its
 # drafter missing, which its Load then fetched (found on the reference box, 2026-10-15). The 27B's
@@ -5819,6 +6078,58 @@ TARGET_FILES = {"flash-unsloth": ("lanes/install-flash-unsloth.sh", "FLASH_UNSLO
                 # mradermacher's repository holds every quantization of NVIDIA's model: the lane serves its Q8_0 and its
                 # F16 projector, pinned each by a variable of its own (v1.51)
                 "transcribe": ("lanes/install-transcribe.sh", ("TRANSCRIBE_FILE", "TRANSCRIBE_MMPROJ"))}
+# The DeepSeek V4.1 Flash 1214 lane keeps its pack in a folder of its own, not in a Hugging Face cache
+# (install-deepseek-v41.sh): the one its installer was given (DEEPSEEK_V41_DIR), which it keeps in
+# CONFIG_DIR/deepseek-v41-dir, else ~/.local/share/qwen38-deepseek-v41. Its files are listed in
+# lanes/deepseek-v41-files.txt, each by its sha256 and size: the model assembled from 40 ranges, the vision tower and the
+# two Engram tables, which its unit mounts, each of them possibly a link to another disk.
+DS4_FILES_LIST = "lanes/deepseek-v41-files.txt"
+_DS4_SPEC = re.compile(r"^(part|vision|engram|assembled) ([^=\s]+)=[0-9a-f]{64}:(\d+)$", re.M)
+
+
+def deepseek_v41_dir() -> Path:
+    """The folder of the DeepSeek lane's pack, as its installer chooses it for a run with no DEEPSEEK_V41_DIR (a Load
+    from the cockpit has none): the first line of CONFIG_DIR/deepseek-v41-dir when that file is not empty, else the
+    default folder. A line that is no absolute path is one the installer refuses: the default is read then."""
+    try:
+        lines = (CONFIG_DIR / "deepseek-v41-dir").read_text(errors="replace").splitlines()
+    except OSError:
+        lines = []
+    return Path(lines[0]) if lines and lines[0].startswith("/") else Path.home() / ".local/share/qwen38-deepseek-v41"
+
+
+def deepseek_v41_state() -> str:
+    """The Library's word on the DeepSeek lane's pack: complete when the model, the vision tower and the two Engram
+    tables are each a file of its pinned size where its installer puts them (its whole(): a link followed); incomplete
+    when any of them, the model being assembled or a range fetched is there; absent with none; unknown when the list of
+    its files cannot be read whole. Their sha256 are the installer's to check, once."""
+    try:
+        specs = _DS4_SPEC.findall((REPO_DIR / DS4_FILES_LIST).read_text())
+    except OSError:
+        return "unknown"
+    served = [(name, int(size)) for kind, name, size in specs if kind != "part"]
+    if len(served) != 4 or sum(kind == "part" for kind, _, _ in specs) != 40:
+        return "unknown"
+    d = deepseek_v41_dir()
+    whole = 0
+    begun = False
+    for name, size in served:
+        f = d / name
+        try:
+            if f.is_file() and f.stat().st_size == size:
+                whole += 1
+            begun = begun or f.exists() or f.is_symlink()
+        except OSError:
+            begun = True
+    if whole == len(served):
+        return "complete"
+    model = next(name for kind, name, _ in specs if kind == "assembled")
+    blobs = d / ".fetch" / "hub" / ("models--" + rg.PIN_MODELS[TARGET_PIN["deepseek-v41"]].replace("/", "--")) / "blobs"
+    try:
+        fetched = blobs.is_dir() and any(blobs.iterdir())
+    except OSError:
+        fetched = True
+    return "incomplete" if begun or fetched or (d / (model + ".assembling")).exists() else "absent"
 
 
 def _read_once() -> dict:
@@ -5921,6 +6232,8 @@ def target_unit(target: str) -> Path:
         return QWEN4_35B_FP8_UNIT_PATH
     if target == "cyber-frost-35b":
         return CYBER_FROST_35B_UNIT_PATH
+    if target == "deepseek-v41":
+        return DEEPSEEK_V41_UNIT_PATH
     if target.startswith("flash"):
         return UNIT_PATHS["qwen38-flash.service"]
     return UNIT_PATHS["qwen38-sglang.service"]
@@ -6233,6 +6546,12 @@ def served_model_name() -> str:
     for unit, (_, _, served) in TENSORFOLD_LANES.items():
         if states.get(unit) not in (None, "stopped", "failed"):
             return served
+    for unit, (_, _, served) in LLAMACPP_LANES.items():
+        if states.get(unit) not in (None, "stopped", "failed"):
+            return served
+    for unit, (_, _, served) in DS4_LANES.items():
+        if states.get(unit) not in (None, "stopped", "failed"):
+            return served
     return "qwen3.8-27b"
 
 
@@ -6284,10 +6603,17 @@ def systemone_available(max_age: float = 60.0) -> dict:
         return {"available": False, "lane": "", "status": None,
                 "reason": f"the Ornith 1.5 122B lane is serving: System One is answered by {who}, "
                           f"on SGLang, so load {one}"}
-    if text is None and states.get(FLASH_UNSLOTH_UNIT) in lc.BUSY_STATES:
-        # the proxy refuses it on llama.cpp (v6.55), as on vLLM
+    llama = next((u for u in LLAMACPP_LANES if states.get(u) in lc.BUSY_STATES), None)
+    if text is None and llama:
+        # the proxy refuses it on llama.cpp (v6.55), as on vLLM: the Unsloth GGUF lane's
         return {"available": False, "lane": "", "status": None,
-                "reason": f"the Qwen3.8 Flash-Next Unsloth GGUF lane is serving: System One is answered by {who}, "
+                "reason": f"{LLAMACPP_LANE_NAME[llama]} is serving: System One is answered by {who}, "
+                          f"on SGLang, so load {one}"}
+    ds4 = next((u for u in DS4_LANES if states.get(u) in lc.BUSY_STATES), None)
+    if text is None and ds4:
+        # and on ds4-dfm-rs, the DeepSeek lane's (proxy v6.73)
+        return {"available": False, "lane": "", "status": None,
+                "reason": f"{DS4_LANE_NAME[ds4]} is serving: System One is answered by {who}, "
                           f"on SGLang, so load {one}"}
     if text and text[0] == LFM25_UNIT:
         # the proxy refuses it there (v6.60): its template begins every answer with its reasoning, so the token System
@@ -7977,6 +8303,9 @@ def job_flush_cache(job: Job):
     if tensorfold_serving():
         return False, [f"{tensorfold_lane_name()}'s TensorFold has no cache flush here (nothing was flushed); TensorFold "
                        "keeps its prompt cache within its 16 GiB and evicts it by itself"], {"ok": False, "reason": "unsupported"}
+    if ds4_serving():
+        return False, [f"{ds4_lane_name()}'s ds4-dfm-rs has no cache flush route (nothing was flushed); ds4-dfm-rs "
+                       "keeps its conversations' KV itself, on the disk"], {"ok": False, "reason": "unsupported"}
     if kolibri_serving():
         return False, ["the Kolibri-1 lane's vLLM has no cache flush route (nothing was flushed); "
                        "vLLM evicts its prefix cache by itself"], {"ok": False, "reason": "unsupported"}
@@ -8059,6 +8388,7 @@ def job_diag_bundle(job: Job):
         (tdp / "journal-flash-local.txt").write_text(run(["journalctl", "-u", FLASH_LOCAL_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-ornith-122b.txt").write_text(run(["journalctl", "-u", ORNITH_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-flash-unsloth.txt").write_text(run(["journalctl", "-u", FLASH_UNSLOTH_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
+        (tdp / "journal-deepseek-v41.txt").write_text(run(["journalctl", "-u", DEEPSEEK_V41_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-transcribe.txt").write_text(run(["journalctl", "-u", TRANSCRIBE_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-embed.txt").write_text(run(["journalctl", "-u", EMBED_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
         (tdp / "journal-clipstral.txt").write_text(run(["journalctl", "-u", CLIPSTRAL_UNIT, "-n", "300", "--no-pager", "-o", "short-iso"], timeout=15))
@@ -8082,7 +8412,8 @@ def job_diag_bundle(job: Job):
             try:
                 info = (kolibri_engine_info() if kolibri_serving() else nemotron_engine_info() if nemotron_serving()
                         else llamacpp_engine_info() if llamacpp_serving()
-                        else tensorfold_engine_info() if tensorfold_serving() else engine_server_info(timeout=6))
+                        else tensorfold_engine_info() if tensorfold_serving()
+                        else ds4_engine_info() if ds4_serving() else engine_server_info(timeout=6))
             except Exception as e:  # noqa: BLE001
                 if not vllm_answered("info", e):
                     raise
@@ -9122,7 +9453,7 @@ def start_action(name: str, params: dict, origin: str = "ui") -> tuple[int, dict
     if name in KOLIBRI_CANNOT and kolibri_serving():
         audit({"kind": "action_blocked", "action": name, "params": clean, "reasons": [KOLIBRI_CANNOT[name]]})
         return 409, {"error": "blocked", "reasons": [KOLIBRI_CANNOT[name]]}
-    why_not = b12x_cannot(name) or llamacpp_cannot(name) or tensorfold_cannot(name)
+    why_not = b12x_cannot(name) or llamacpp_cannot(name) or tensorfold_cannot(name) or ds4_cannot(name)
     if why_not:
         audit({"kind": "action_blocked", "action": name, "params": clean, "reasons": [why_not]})
         return 409, {"error": "blocked", "reasons": [why_not]}
@@ -9615,7 +9946,8 @@ def registry_snapshot(max_age: float = 300.0) -> dict:
                 targets.append({"target": t, "repo": repo, "rev": rev, "state": "unknown",
                                 "installed": target_unit(t).exists()})
                 continue
-            state = ckpt_state(t, repo, rev, files or allow, files)
+            # the DeepSeek lane's pack, in a folder of its own (deepseek_v41_state)
+            state = deepseek_v41_state() if t == "deepseek-v41" else ckpt_state(t, repo, rev, files or allow, files)
             if dvar:
                 # whole with its drafter whole, absent with none of the two, begun otherwise; a target of
                 # TARGET_FILES with none of its files is absent whatever its drafter, which the lane's other target
@@ -9654,7 +9986,13 @@ def load_plan(target: str) -> dict:
         caches = []
     hub = Path(caches[0] if caches else Path.home() / ".cache/huggingface") / "hub"
     repo = hub / ("models--" + str(row.get("repo", "")).replace("/", "--"))     # it can be on a disk of its own
-    out = {"target": target, "state": row.get("state", "unknown"), "mount": rg.mount_of(repo if repo.exists() else hub), "free": None}
+    where = repo if repo.exists() else hub
+    if target == "deepseek-v41":
+        # its pack's folder, or the nearest folder of it there is: its fetch makes it
+        where = deepseek_v41_dir()
+        while not where.exists() and where != where.parent:
+            where = where.parent
+    out = {"target": target, "state": row.get("state", "unknown"), "mount": rg.mount_of(where), "free": None}
     try:
         st = os.statvfs(out["mount"])
         out["free"] = st.f_bavail * st.f_frsize

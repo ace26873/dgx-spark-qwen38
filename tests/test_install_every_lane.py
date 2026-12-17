@@ -323,14 +323,15 @@ def vllm_lane_disabled(case, lane, secondary, lane_boot):
         (d / f).chmod(0o755)
     boots = {"kolibri": 0, "nemotron": 0, "nemotron-super": 0, "flash-local": 0, "ornith-122b": 0, "flash-unsloth": 0,
              "image-h3": 0, "transcribe": 0, "lfm25": 0, "lfm3": 0, "inkling": 0, "qwen4-35b": 0, "qwen4-35b-fp8": 0,
-             "cyber-frost-35b": 0, lane: lane_boot}
+             "cyber-frost-35b": 0, "deepseek-v41": 0, lane: lane_boot}
     r = subprocess.run(["bash", "-c", f'set -euo pipefail\nRECOMMENDED=0\nSECONDARY="{secondary}"; KOLIBRI_BOOT={boots["kolibri"]}; '
                         f'NEMOTRON_BOOT={boots["nemotron"]}; NEMOTRON_SUPER_BOOT={boots["nemotron-super"]}; '
                         f'FLASH_LOCAL_BOOT={boots["flash-local"]}; ORNITH_122B_BOOT={boots["ornith-122b"]}; '
                         f'FLASH_UNSLOTH_BOOT={boots["flash-unsloth"]}; IMAGE_H3_BOOT={boots["image-h3"]}; '
                         f'TRANSCRIBE_BOOT={boots["transcribe"]}; LFM25_BOOT={boots["lfm25"]}; LFM3_BOOT={boots["lfm3"]}; '
                         f'INKLING_BOOT={boots["inkling"]}; QWEN4_35B_BOOT={boots["qwen4-35b"]}; '
-                        f'QWEN4_35B_FP8_BOOT={boots["qwen4-35b-fp8"]}; CYBER_FROST_35B_BOOT={boots["cyber-frost-35b"]}\n' + block],
+                        f'QWEN4_35B_FP8_BOOT={boots["qwen4-35b-fp8"]}; CYBER_FROST_35B_BOOT={boots["cyber-frost-35b"]}; '
+                        f'DEEPSEEK_V41_BOOT={boots["deepseek-v41"]}\n' + block],
                        capture_output=True, text=True, timeout=30,
                        env={"PATH": f"{d}:/usr/bin:/bin"})
     case.assertEqual(r.returncode, 0, r.stderr)
@@ -706,9 +707,12 @@ class ABoxBootingInkling(unittest.TestCase):
         self.assertEqual(vllm_lane_disabled(self, "inkling", "flash", 0), [], "the run for the other text lane")
 
 
-class ABoxBootingATensorFoldLane(unittest.TestCase):
-    """The two TensorFold lanes (v1.65.0), each under an installer of its own, keep the same promise, each on its own unit."""
-    LANES = (("qwen4-35b-fp8", "Qwen4 35B-A3B FP8"), ("cyber-frost-35b", "Cyber-Frost 35B FP8"))
+class ABoxBootingALaneOfAnInstallerOfItsOwn(unittest.TestCase):
+    """The two TensorFold lanes (v1.65.0) and the DeepSeek V4.1 Flash 1214 lane (v1.69.0, beta), each under an installer of
+    its own, keep the same promise, each on its own unit: (the lane, its title, its title as its boot line says it)."""
+    LANES = (("qwen4-35b-fp8", "Qwen4 35B-A3B FP8", "Qwen4 35B-A3B FP8 lane"),
+             ("cyber-frost-35b", "Cyber-Frost 35B FP8", "Cyber-Frost 35B FP8 lane"),
+             ("deepseek-v41", "DeepSeek V4.1 Flash 1214", "DeepSeek V4.1 Flash 1214 lane (beta)"))
 
     def resolve(self, lane, text_lane, env=None):
         home = tmp(f"lane-{lane}-home-")
@@ -723,21 +727,21 @@ class ABoxBootingATensorFoldLane(unittest.TestCase):
         return out
 
     def test_it_stays_the_boot_lane_and_the_flash_before_it_is_brought_up_to_date(self):
-        for lane, title in self.LANES:
+        for lane, _, boot in self.LANES:
             with self.subTest(lane=lane):
                 out = self.resolve(lane, "qwen38-flash.service")
-                self.assertIn(f"The {title} lane is this box's boot lane", out)
+                self.assertIn(f"The {boot} is this box's boot lane", out)
                 self.assertIn("INSTALLED=flash", out)
 
     def test_an_explicit_target_takes_the_boot_back(self):
-        for lane, title in self.LANES:
+        for lane, title, boot in self.LANES:
             with self.subTest(lane=lane):
                 out = self.resolve(lane, "qwen38-flash.service", env={"MODEL_CHOICE": "flash"})
                 self.assertIn(f"MODEL_CHOICE=flash given on a box booting the {title} lane", out)
-                self.assertNotIn(f"The {title} lane is this box's boot lane", out)
+                self.assertNotIn(f"The {boot} is this box's boot lane", out)
 
     def test_the_run_that_takes_the_boot_back_disables_it(self):
-        for lane, _ in self.LANES:
+        for lane, _, _ in self.LANES:
             with self.subTest(lane=lane):
                 self.assertEqual(vllm_lane_disabled(self, lane, "", 0), [f"sudo systemctl disable qwen38-{lane}.service"])
                 self.assertEqual(vllm_lane_disabled(self, lane, "", 1), [], "the run that keeps it at boot")
@@ -1080,6 +1084,9 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
     BLOCK = between("    # ── Every other lane", "    printf '\\n'\"${C_DONE-}${C_CHECK-}\"'Installed")
     # side_install and side_waited (v1.52.0) sit between the two
     MODES = between("side_lane_dir(){", "side_mode(){") + between("side_mode(){", "\n}\n") + "\n}\n"
+    # what starts again the lanes the DeepSeek lane's proof stopped, defined beside install.sh's EXIT trap, which calls it
+    # too (its behaviour is tests/test_deepseek_lane.py's InstallShProvesItAlone)
+    HELD = TEXT[TEXT.index('DSV_HELD=""\n'):TEXT.index("\n}\n", TEXT.index("\nstart_held(){")) + 3]
 
     def end(self, units=(), want_image=1, want_video=1, with_image=0, with_video=0, with_flash=0,
             second_state="installed", second_fresh=1, image_rc=0, video_rc=0, prove_fail="",
@@ -1089,7 +1096,8 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
             want_unsloth=0, with_unsloth=0, unsloth_rc=0, want_h3=0, with_h3=0, h3_rc=0, pending_put=0, waits=(), want_tr=0, with_tr=0, tr_rc=0, want_lfm25=0, with_lfm25=0, lfm25_rc=0, want_lfm3=0, with_lfm3=0, lfm3_rc=0,
             want_inkling=0, with_inkling=0, inkling_rc=0, want_qwen4=0, with_qwen4=0, qwen4_rc=0,
             want_embed=0, with_embed=0, embed_rc=0, want_clip=0, with_clip=0, clip_rc=0, want_ocr=0, with_ocr=0, ocr_rc=0,
-            want_tf=0, with_tf=0, tf_rc=0, want_cyber=0, with_cyber=0, cyber_rc=0):
+            want_tf=0, with_tf=0, tf_rc=0, want_cyber=0, with_cyber=0, cyber_rc=0,
+            want_deepseek=0, with_deepseek=0, deepseek_rc=0, beside=()):
         t = tmp("lane-end-")
         unit_dir = t / "units"
         unit_dir.mkdir()
@@ -1178,7 +1186,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                          ("install-image-h3.sh", h3_rc), ("install-transcribe.sh", tr_rc), ("install-lfm25.sh", lfm25_rc),
                          ("install-lfm3.sh", lfm3_rc), ("install-inkling.sh", inkling_rc), ("install-qwen4-35b.sh", qwen4_rc),
                          ("install-qwen4-35b-fp8.sh", tf_rc), ("install-cyber-frost-35b.sh", cyber_rc),
-                         ("install-embeddings.sh", embed_rc),
+                         ("install-deepseek-v41.sh", deepseek_rc), ("install-embeddings.sh", embed_rc),
                          ("install-clipstral.sh", clip_rc), ("install-ocr.sh", ocr_rc)):
             # a lane in waits: its --units-only leaves its new unit waiting for its Load (lanes.sh's unit_put)
             lane = name[len("install-"):-len(".sh")]
@@ -1191,6 +1199,17 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
         bin_.mkdir()
         stub(bin_ / "sudo", f'echo "sudo $*" >> "{log}"')
         stub(bin_ / "curl", "exit 0")
+        # the units the DeepSeek lane's proof reads (the lanes beside every lane, and its own) answer from this run, those
+        # in beside running, not from the box the tests run on: a lane beside running there made its proof stop it and
+        # wait 35 s for its start again, past this run's timeout (found in review, 2026-12-17); the rest from the box's
+        # systemctl, as before; and a sleep that does not wait
+        stub(bin_ / "systemctl", 'for u; do :; done\n'
+             'case "$u" in qwen38-embed.service|qwen38-clipstral.service|qwen38-ocr.service|qwen38-speech.service'
+             '|qwen38-deepseek-v41.service) ;; *) exec env PATH=/usr/bin:/bin systemctl "$@" ;; esac\n'
+             f'case " {" ".join(beside)} " in *" $u "*) on=1 ;; *) on=0 ;; esac\n'
+             'case "$1" in is-active) [ "$on" = 1 ] ;; show) [ "$on" = 1 ] && echo active || echo inactive ;;'
+             ' *) exec env PATH=/usr/bin:/bin systemctl "$@" ;; esac')
+        stub(bin_ / "sleep", "exit 0")
         # docker image inspect: a vLLM lane's image is there when that lane is prepared
         # the Nemotron lanes' one image is there when either lane is prepared
         have = {"kolibri": "kolibri" in prepared,
@@ -1199,6 +1218,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                                                         for v in ("kolibri", "nemotron"))
              + f"*org/b12x@sha256:*) exit {0 if {'flash-local', 'ornith-122b'} & set(prepared) else 1} ;; "
              + f"*llama.cpp@sha256:*) exit {0 if {'flash-unsloth', 'transcribe'} & set(prepared) else 1} ;; "
+             + f"*baekpica/ds4-dfm-rs@sha256:*) exit {0 if 'deepseek-v41' in prepared else 1} ;; "
              + f"*lmsysorg/sglang@sha256:{'9' * 64}*) exit {0 if 'inkling' in prepared else 1} ;; "
              + f"*lmsysorg/sglang@sha256:{'8' * 64}*) exit {0 if 'qwen4-35b' in prepared else 1} ;; "
              + f"*lmsysorg/sglang@sha256:*) exit {0 if 'lfm25' in prepared else 1} ;; "
@@ -1215,7 +1235,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   + f'unsloth_clients_follow(){{ echo "clients follow" >> "{log}"; }}\n'
                   # the Qwen4 lane's entry follows its unit after its install (v1.64.5), proved in test_qwen4_35b_lane.py
                   + 'qwen4_clients_follow(){ :; }\n'
-                  + self.MODES.replace("/etc/systemd/system/", f"{unit_dir}/") +
+                  + self.MODES.replace("/etc/systemd/system/", f"{unit_dir}/") + self.HELD +
                   f'prove_text_lane(){{ echo "prove $*" >> "{log}"; case "$1" in {prove_fail or "__none__"}) return 1 ;; esac; }}\n'
                   f'REPO_DIR="{repo}"; CONFIG_DIR="{t}"; LANE=27b; UNIT_NAME=qwen38-sglang.service; SMOKE_MODEL=qwen3.8-27b\n'
                   f'KOLIBRI_UNIT_PATH="{unit_dir}/qwen38-kolibri.service"; NEMOTRON_UNIT_PATH="{unit_dir}/qwen38-nemotron.service"\n'
@@ -1230,6 +1250,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f'QWEN4_35B_UNIT_PATH="{unit_dir}/qwen38-qwen4-35b.service"\n'
                   f'QWEN4_35B_FP8_UNIT_PATH="{unit_dir}/qwen38-qwen4-35b-fp8.service"\n'
                   f'CYBER_FROST_35B_UNIT_PATH="{unit_dir}/qwen38-cyber-frost-35b.service"\n'
+                  f'DEEPSEEK_V41_UNIT_PATH="{unit_dir}/qwen38-deepseek-v41.service"\n'
                   f'EMBEDDINGS_UNIT_PATH="{unit_dir}/qwen38-embed.service"\n'
                   f'CLIPSTRAL_UNIT_PATH="{unit_dir}/qwen38-clipstral.service"\n'
                   f'OCR_UNIT_PATH="{unit_dir}/qwen38-ocr.service"\n'
@@ -1249,6 +1270,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   f"WANT_QWEN4_35B={want_qwen4}; WITH_QWEN4_35B={with_qwen4}\n"
                   f"WANT_QWEN4_35B_FP8={want_tf}; WITH_QWEN4_35B_FP8={with_tf}\n"
                   f"WANT_CYBER_FROST_35B={want_cyber}; WITH_CYBER_FROST_35B={with_cyber}\n"
+                  f"WANT_DEEPSEEK_V41={want_deepseek}; WITH_DEEPSEEK_V41={with_deepseek}\n"
                   f"WANT_EMBEDDINGS={want_embed}; WITH_EMBEDDINGS={with_embed}\n"
                   f"WANT_CLIPSTRAL={want_clip}; WITH_CLIPSTRAL={with_clip}\n"
                   f"WANT_OCR={want_ocr}; WITH_OCR={with_ocr}\n"
@@ -1260,6 +1282,7 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
                   ' nemotron=$NEMOTRON_STATE super=$NEMOTRON_SUPER_STATE flocal=$FLASH_LOCAL_STATE ornith=$ORNITH_122B_STATE'
                   ' unsloth=$FLASH_UNSLOTH_STATE h3=$IMAGE_H3_STATE tr=$TRANSCRIBE_STATE lfm25=$LFM25_STATE lfm3=$LFM3_STATE'
                   ' inkling=$INKLING_STATE qwen4=$QWEN4_35B_STATE tf=$QWEN4_35B_FP8_STATE cyber=$CYBER_FROST_35B_STATE'
+                  ' deepseek=$DEEPSEEK_V41_STATE'
                   ' embed=$EMBEDDINGS_STATE clip=$CLIPSTRAL_STATE ocr=$OCR_STATE"\n')
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
                            env={"PATH": f"{bin_}:/usr/bin:/bin"})
@@ -1730,6 +1753,35 @@ class TheOtherLanesAndTheirProofs(unittest.TestCase):
         self.assertNotIn("install-qwen4-35b-fp8.sh \n", "\n".join(calls) + "\n")   # nothing to prove
         self.assertIn("install-cyber-frost-35b.sh ", calls)                       # its proof
         self.assertIn("cyber=proved", out)
+
+    def test_the_deepseek_lane_gets_its_units_only_and_all_weights_installs_it_whole(self):
+        # on demand like every side lane, its units alone on a run; --all-weights installs it whole and proves it; one
+        # that fails is said and the rest goes on
+        rc, out, calls = self.end(want_deepseek=1)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("install-deepseek-v41.sh --units-only", calls)
+        self.assertIn("deepseek=units", out)
+        rc, out, calls = self.end(want_deepseek=1, all_weights=1)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("install-deepseek-v41.sh --no-smoke", calls)
+        self.assertIn("install-deepseek-v41.sh ", calls)                          # its proof
+        self.assertIn("deepseek=proved", out)
+        rc, out, calls = self.end(want_deepseek=1, deepseek_rc=1, all_weights=1)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("NOTE: the DeepSeek V4.1 Flash 1214 lane did not install", out)
+        self.assertNotIn("install-deepseek-v41.sh ", calls)                       # nothing to prove
+        self.assertIn("deepseek=failed", out)
+
+    def test_the_deepseek_lane_s_proof_reads_the_lanes_beside_from_this_run_not_from_the_box(self):
+        # one running here: stopped before its proof, started again after it, the run within its time
+        rc, out, calls = self.end(want_deepseek=1, all_weights=1, beside=("qwen38-speech.service",))
+        self.assertEqual(rc, 0, out)
+        stop, proof, start = (calls.index("sudo systemctl stop qwen38-speech.service"),
+                              calls.index("install-deepseek-v41.sh "),
+                              calls.index("sudo systemctl start qwen38-speech.service"))
+        self.assertLess(stop, proof)
+        self.assertLess(proof, start)
+        self.assertIn("deepseek=proved", out)
 
     def test_a_failed_flash_local_install_is_said_and_the_rest_goes_on(self):
         rc, out, calls = self.end(want_flocal=1, flocal_rc=1, all_weights=1)

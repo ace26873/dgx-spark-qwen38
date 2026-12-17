@@ -330,10 +330,24 @@ fi
 if systemctl is-active --quiet "$UNIT" && [ "$CHANGED" -eq 1 ]; then
   sudo systemctl restart "$UNIT"; echo "restarted, to serve what this run installed"
 fi
-# Asked to run with the box: from now on, not only from the next boot.
-if [ "${SPEECH_BOOT:-0}" = "1" ]; then sudo systemctl enable --now "$UNIT" >/dev/null 2>&1; echo "enabled at boot and running (SPEECH_BOOT=1)"; fi
+# Asked to run with the box: from now on, not only from the next boot. Beside the DeepSeek V4.1 Flash 1214 lane, serving
+# or the boot lane, its launcher refuses to start (exit 78): said so, where it said running (found in review, 2026-12-17)
+if [ "${SPEECH_BOOT:-0}" = "1" ]; then
+  sudo systemctl enable --now "$UNIT" >/dev/null 2>&1
+  if systemctl -q is-active qwen38-deepseek-v41.service 2>/dev/null || systemctl -q is-enabled qwen38-deepseek-v41.service 2>/dev/null; then
+    echo "enabled at boot, not running: the DeepSeek V4.1 Flash 1214 lane takes the box alone, and this lane does not start beside it, nor while it is the boot lane (SPEECH_BOOT=1)"
+  else
+    echo "enabled at boot and running (SPEECH_BOOT=1)"
+  fi
+fi
 
 if [ "$SMOKE" -eq 0 ]; then step "Done (round trip skipped)"; exit 0; fi
+# The DeepSeek V4.1 Flash 1214 lane takes the box alone: this lane's launcher refuses to start beside it, or while it is the
+# boot lane, and its round trip waited 3 min for an answer that could not come. Refused at once, the lane installed.
+DS4_UNIT=qwen38-deepseek-v41.service
+if systemctl -q is-active "$DS4_UNIT" 2>/dev/null || systemctl -q is-enabled "$DS4_UNIT" 2>/dev/null; then
+  die "the round trip is not run: $DS4_UNIT takes the box alone, and this lane does not start beside it, nor while it is the boot lane. The lane is installed: load another lane, then run this again, or pass --no-smoke."
+fi
 
 step "6/6 Proving it serves (one sentence spoken, then heard back)"
 WAS_ACTIVE=0; systemctl is-active --quiet "$UNIT" && WAS_ACTIVE=1

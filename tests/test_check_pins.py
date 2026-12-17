@@ -61,6 +61,12 @@ CLIPSTRAL_FILES = {p.split("=", 1)[0]: p.split("=", 1)[1].split(":", 1)[0]
 UNSLOTH = dict((path.rsplit("/", 1)[-1], sha) for path, sha in re.findall(
     r'^FLASH_UNSLOTH_(?:PART[1-4]|IQ3_PART[1-4]|DRAFT)="([^"=]+)=([0-9a-f]{64}):\d+"',
     (REPO / "lanes/install-flash-unsloth.sh").read_text(), re.M))
+# the DeepSeek V4.1 Flash 1214 lane's files of Baekpica's pack its install fetches (lanes/deepseek-v41-files.txt: the 40
+# ranges of the model, its vision tower and the two Engram tables), pinned the same way, by owner/name:file
+DEEPSEEK = (REPO / "lanes/install-deepseek-v41.sh").read_text()
+DEEPSEEK_FILES = re.findall(r'^(?:part|vision|engram) ([^=\s]+)=([0-9a-f]{64}):\d+$',
+                            (REPO / "lanes/deepseek-v41-files.txt").read_text(), re.M)
+DEEPSEEK_LFS = {f"{pin(DEEPSEEK, 'DEEPSEEK_V41_REPO')}:{path.rsplit('/', 1)[-1]}": sha for path, sha in DEEPSEEK_FILES}
 # the FP4-Local lane's MTP head, one file of diffbot's repository pinned by its sha256, which the pointer names
 FLOCAL = (REPO / "lanes/install-flash-local.sh").read_text()
 FLOCAL_MTP = {pin(FLOCAL, "FLASH_LOCAL_MTP_REPO") + ":" + pin(FLOCAL, "FLASH_LOCAL_MTP_FILE").rsplit("/", 1)[-1]:
@@ -88,7 +94,8 @@ H3 = (REPO / "lanes/install-image-h3.sh").read_text()
 UPSTREAM = {
     "lfs": {**dict(re.findall(r'(?:ASR|MMPROJ)_FILE="([^"]+)"; (?:ASR|MMPROJ)_SHA="([0-9a-f]{64})"', SPEECH)), **UNSLOTH,
             **TRANSCRIBE, **FLOCAL_MTP, **{f"{EMBED_MODEL}:{name}": sha for name, sha in EMBED_FILES.items()},
-            **{f"{CLIPSTRAL_MODEL}:{name}": sha for name, sha in CLIPSTRAL_FILES.items()}, **OCR_LFS, **TF_LFS},
+            **{f"{CLIPSTRAL_MODEL}:{name}": sha for name, sha in CLIPSTRAL_FILES.items()}, **OCR_LFS, **TF_LFS,
+            **DEEPSEEK_LFS},
     "assets": {KOKORO_REPO: [{"name": f, "digest": None} for f in KOKORO_FILES],
                "flashinfer-ai/flashinfer": [{"name": pin(H3, f"FLASHINFER_{k}_FILE"), "digest": "sha256:" + pin(H3, f"FLASHINFER_{k}_SHA256")}
                                             for k in ("CUBIN", "JIT")]},
@@ -126,7 +133,7 @@ if "-K" in args and args[args.index("-K") + 1] == "-":
     stdin = sys.stdin.read()
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({"argv": args, "stdin": stdin, "url": url}) + "\n")
-if url.startswith(("https://auth.docker.io/", "https://ghcr.io/token")):
+if url.startswith(("https://auth.docker.io/", "https://ghcr.io/token", "https://huggingface.co/api/registry/token")):
     if not scen.get("no-registry-token"):
         sys.stdout.write('{"token":"regtoken","expires_in":300}')
     sys.exit(0)
@@ -290,8 +297,10 @@ class TheCheckPins(PinsBase):
     def test_hf_token_is_sent_and_not_on_the_command_line(self):
         rc, out = self.run_pins(None, "hf_secretvalue123")
         self.assertEqual(rc, 0, out)
-        hf = [c for c in self.calls() if c["url"].startswith("https://huggingface.co/")]
-        self.assertEqual(len(hf), 54 + 76, hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer) and the OCR lane's two (its weights and its tokenizer)
+        # the Hub's files, not the anonymous token of its container registry, which no Hub token goes to (check_image)
+        hf = [c for c in self.calls() if c["url"].startswith("https://huggingface.co/")
+              and not c["url"].startswith("https://huggingface.co/api/registry/token")]
+        self.assertEqual(len(hf), 54 + 119, hf)          # eleven checkpoints, the diffusion lanes' three, the MiniMax-H3-Image lane's two (its checkpoint and its text encoder), the video Turbo adapter, Kolibri's two, each Nemotron lane's two (the model and its drafter), the Qwen3.8 Flash-Next FP4-Local lane's two (its checkpoint and diffbot's MTP head), the Ornith lane's one, the speech lane's four GGUF (two recognizers, each a model and its projector) and the Unsloth GGUF lane's nine (the four parts of each of its two targets and its draft), the NVIDIA Nemotron Transcribe lane's two (its GGUF and its projector), the Liquid AI LFM2.5 24B-A2B lane's two (its checkpoint and its draft), the Liquid AI LFM3 lane's one, the DaisyRose 27B's one, the Inkling 2 Mini lane's one, the Qwen4 35B-A3B lane's three (its checkpoint, its abliteration and its draft), the two embeddings lanes' two each (its weights and its tokenizer), the OCR lane's two (its weights and its tokenizer) and the DeepSeek V4.1 Flash 1214 lane's forty-three (the forty ranges of its model, its vision tower and its two Engram tables)
         for c in hf:
             self.assertIn("Authorization: Bearer hf_secretvalue123", c["stdin"], c)
             self.assertFalse(any("hf_secretvalue123" in a for a in c["argv"]), c["argv"])
@@ -554,6 +563,36 @@ class ThePinsOutsideThePinBlock(PinsBase):
         self.assertEqual(rc, 1, out)
         self.assertIn("its sha256 there is " + "f" * 64, self.line(out, "unsloth-part3"), out)
 
+    def test_the_deepseek_lane_is_checked_file_by_file(self):
+        # each file of Baekpica's pack its install fetches, by the LFS pointer at its revision, which names the sha256 the
+        # fetch checks every byte against, and ds4-dfm-rs's image on Hugging Face's container registry, with that
+        # registry's anonymous token from the Hub
+        self.assertEqual(len(DEEPSEEK_FILES), 43, DEEPSEEK_FILES)
+        rc, out = self.run_pins(None, None, "deepseek")
+        self.assertEqual(rc, 0, out)
+        labels = [f"deepseek-part{n}" for n in range(1, 41)] + ["deepseek-vision1", "deepseek-engram1", "deepseek-engram2"]
+        for label in labels + ["deepseek-v41"]:
+            self.assertRegex(self.line(out, label), OK, out)
+        self.assertIn("44 pins checked, all resolve", out)
+        urls = [c["url"] for c in self.calls()]
+        for path, _ in DEEPSEEK_FILES:
+            self.assertIn(f"https://huggingface.co/Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF/raw/"
+                          f"bf762e520282a34c64be67432441b00fc9a6ed16/{path}", urls)
+        self.assertIn("https://huggingface.co/api/registry/token?service=https://cr.hf.co&scope=repository:baekpica/"
+                      "ds4-dfm-rs:pull", urls)
+        self.assertIn("https://cr.hf.co/v2/baekpica/ds4-dfm-rs/manifests/sha256:"
+                      "ef6b67294b9dfe832a5e0778bb99fe9a705a43667b68b882236a6eebb5ce7e35", urls)
+        # a file whose pointer names another sum is a pin that no longer resolves, under its own label
+        rc, out = self.run_pins({"bodies": {"/deepseek-engram/model-00048-of-00048.safetensors":
+                                            "version https://git-lfs.github.com/spec/v1\n" f"oid sha256:{'f' * 64}\nsize 1\n"}},
+                                None, "deepseek")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("its sha256 there is " + "f" * 64, self.line(out, "deepseek-engram2"), out)
+        # the image's registry with no token to give: not asked, so not resolved
+        rc, out = self.run_pins({"no-registry-token": True}, None, "deepseek-v41")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no registry token, so not checked", self.line(out, "deepseek-v41"), out)
+
     def test_the_nvidia_nemotron_transcribe_lane_is_checked_file_by_file(self):
         # its Q8_0 and its projector, each by the LFS pointer at its revision, which names the sha256 the fetch checks every
         # byte against (v1.51); its image is the Unsloth GGUF lane's digest, asked once under that lane's label
@@ -766,7 +805,7 @@ class TheEndpointsThatDoNotAnswer(PinsBase):
         for label in self.GITHUB:
             self.assertIn("HTTP 504 from the GitHub API, so not checked", self.line(out, label), out)
             self.assertNotIn("no such", self.line(out, label), out)
-        self.assertIn("11 of 164 pins could not be asked about", out)   # the TensorFold image, pinned by its digest
+        self.assertIn("11 of 208 pins could not be asked about", out)   # the TensorFold image, pinned by its digest
         self.assertIn("run it again before re-pinning anything", out)
         self.assertNotIn("A removed upstream revision", out)
 

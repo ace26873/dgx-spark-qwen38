@@ -11,7 +11,8 @@ image's Python, or the image's /workspace/build-metadata.yaml), never from a tag
 reports: the version string the engine itself says when it serves the pinned image (SGLang's /server_info, vLLM's
 /version: its package's own version, read in each image the same day, in the image the lane runs; llama.cpp's /props,
 its build_info). The page says the serving lane's engine by what it reports: a version other than this one is an image
-of the operator's. None for the diffusion lanes, whose version the cockpit does not read.
+of the operator's. None for the diffusion lanes, whose version the cockpit does not read, and for ds4-dfm-rs, which
+says none.
 
 The TensorFold lanes' image is read where it is pinned, lanes/tensorfold-lane.sh's TENSORFOLD_IMAGE, rather than written
 here a second time: until this project publishes it, its value is a placeholder that names no image, and a unit that
@@ -117,6 +118,13 @@ ENGINES = {
     "qwen38-cyber-frost-35b.service": {
         "engine": "TensorFold", "version": "1.3.8 + MiaAI-Lab recipe 9d5ad0d", "reports": "1.3.8",
         "pin": TENSORFOLD_IMAGE},
+    # install-deepseek-v41.sh DEEPSEEK_V41_IMAGE: ds4-dfm-rs's server image for arm64, as its project publishes it, by its
+    # digest. It carries no version of its own (its labels name its maintainer and the version of its Ubuntu base, 24.04),
+    # and the engine says none, neither in its log nor on its routes: the version is the image's digest, and reports None,
+    # the cockpit reading no version from this engine
+    "qwen38-deepseek-v41.service": {
+        "engine": "ds4-dfm-rs", "version": "image sha256:ef6b6729", "reports": None,
+        "pin": "cr.hf.co/baekpica/ds4-dfm-rs@sha256:ef6b67294b9dfe832a5e0778bb99fe9a705a43667b68b882236a6eebb5ce7e35"},
     # install-embeddings.sh EMBED_IMAGE and install-clipstral.sh CLIPSTRAL_IMAGE: this repo's own servers, on the torch of the
     # 27B lane's image
     "qwen38-embed.service": {

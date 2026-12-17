@@ -332,6 +332,7 @@ on('canary', d => {
     : d.skipped && isVllmTable((servingEngine() || [])[0]) ? `none on ${b12xName((servingEngine() || [])[0])}`
     : d.skipped && isLlamacpp((servingEngine() || [])[0]) ? `none on ${llamacppName((servingEngine() || [])[0])}`
     : d.skipped && isTensorfold((servingEngine() || [])[0]) ? `none on ${tensorfoldName((servingEngine() || [])[0])}`
+    : d.skipped && isDs4((servingEngine() || [])[0]) ? `none on the ${LANE_NAME[DEEPSEEK_V41_UNIT]} lane`
     : d.last_ok ? clockTime(d.last_ok) : 'never in this cockpit’s life');
 });
 function renderProxy(){
@@ -366,7 +367,10 @@ function speechCard(){
   const boot = el('button', 'btn'); boot.type = 'button';
   const logs = el('button', 'btn ghost', 'Journal'); logs.type = 'button'; logs.setAttribute('aria-label', 'Journal of Speech');
   actions.append(start, stop, boot, logs);
-  actions.className += ' lane-acts'; left.append(desc, why);
+  // the description, or what is wrong, in one place: the card keeps its height (a line under the description moved it,
+  // stability-check.mjs, 2026-12-17)
+  const slot = el('div', 'speech-slot'); slot.append(desc, why);
+  actions.className += ' lane-acts'; left.append(slot);
   const right = el('dl', 'facts');
   grid.append(left, right); root.append(head, grid, actions);
   start.addEventListener('click', () => askAction('unit', {verb: 'start', unit: SPEECH_UNIT}, []));
@@ -384,11 +388,19 @@ function renderSpeech(){
   const failed = d.active === 'failed', why = busyWhy();
   cap(c.state, !has ? 'not installed' : on ? 'running' : failed ? 'failed' : d.active === 'activating' ? 'starting' : d.active === 'deactivating' ? 'stopping' : 'stopped',
       !has ? '' : on ? 'ok' : failed ? 'err' : moving ? 'warn' : '', on);
+  // a lane that takes the box alone and that its launcher refuses to run beside (SPEECH_REFUSED, the DeepSeek lane's), serving
+  // or the boot lane: its Start, which would fail, stays in its place disabled, and the card says why (found in review,
+  // 2026-12-17; a hidden Start took a row of the card away on a phone, stability-check.mjs)
+  const sv = servingEngine(), alone = has ? [sv && sv[0], bootUnit()].find(u => u && SPEECH_REFUSED.has(u)) : null;
+  const aloneWhy = !alone ? ''
+    : on || moving ? (sv && sv[0] === alone ? `${LANE_NAME[alone]} takes the box alone, ${ALONE.get(alone)}, and this lane holds its host memory beside it: stop it.` : '')
+    : `${LANE_NAME[alone]} takes the box alone, ${ALONE.get(alone)}: this lane does not start beside it, nor while it is the boot lane. Load another lane first.`;
   c.start.hidden = !has || on || moving; c.stop.hidden = !has || !(on || moving); c.boot.hidden = !has; c.logs.hidden = !has;
   setText(c.boot, d.boot ? 'Do not start with the box' : 'Start with the box'); c.boot.setAttribute('aria-label', `${c.boot.textContent}: Speech`);
   [c.start, c.stop, c.boot].forEach(b => { b.disabled = !!why; b.title = why; });
-  c.why.hidden = !failed;
-  setText(c.why, failed ? 'The unit failed: read its journal, then start it again.' : '');
+  if (alone) { c.start.disabled = true; c.start.title = why || aloneWhy; }
+  c.why.hidden = !failed && !aloneWhy;
+  setText(c.why, aloneWhy || (failed ? 'The unit failed: read its journal, then start it again.' : ''));
   // short values: a fact longer than its column is cut with an ellipsis (seen on the first capture of this card)
   facts(c.right, [
     ['Base URL', has ? `http://${d.host}:${d.port}/v1` : null, 'code'],

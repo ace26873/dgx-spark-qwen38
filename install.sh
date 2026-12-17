@@ -631,6 +631,8 @@ WITH_QWEN4_35B_FP8=0
 NO_QWEN4_35B_FP8=0
 WITH_CYBER_FROST_35B=0
 NO_CYBER_FROST_35B=0
+WITH_DEEPSEEK_V41=0
+NO_DEEPSEEK_V41=0
 WITH_EMBEDDINGS=0
 NO_EMBEDDINGS=0
 WITH_CLIPSTRAL=0
@@ -701,6 +703,8 @@ while [ $# -gt 0 ]; do
     --no-qwen4-35b-fp8) NO_QWEN4_35B_FP8=1 ;;
     --with-cyber-frost-35b) WITH_CYBER_FROST_35B=1 ;;
     --no-cyber-frost-35b) NO_CYBER_FROST_35B=1 ;;
+    --with-deepseek-v41) WITH_DEEPSEEK_V41=1 ;;
+    --no-deepseek-v41) NO_DEEPSEEK_V41=1 ;;
     --with-embeddings) WITH_EMBEDDINGS=1 ;;
     --no-embeddings) NO_EMBEDDINGS=1 ;;
     --with-clipstral) WITH_CLIPSTRAL=1 ;;
@@ -730,6 +734,7 @@ Usage: ./install.sh [--no-start] [--no-service] [--no-opencode | --with-opencode
                    [--no-qwen4-35b | --with-qwen4-35b]
                    [--no-qwen4-35b-fp8 | --with-qwen4-35b-fp8]
                    [--no-cyber-frost-35b | --with-cyber-frost-35b]
+                   [--no-deepseek-v41 | --with-deepseek-v41]
                    [--no-embeddings | --with-embeddings]
                    [--no-clipstral | --with-clipstral]
                    [--no-ocr | --with-ocr]
@@ -767,7 +772,9 @@ own nightly image: 41), the Inkling 2 Mini lane (Thinking Machines' looped
 mixture of experts, on SGLang's own image for it: 75), the Qwen4 35B-A3B lane (Qwen's
 mixture of experts, on SGLang's own image for Qwen4: 101), the Qwen4 35B-A3B FP8 lane (Qwen's FP8 of the same model, on
 TensorFold as MiaAI-Lab's recipe builds it: 69), the Cyber-Frost 35B FP8 lane (Blackfrost AI's variant of it, its
-refusals reduced, never a box's default, on TensorFold: 62 beside the Qwen4 35B-A3B FP8 lane, else 70), the pplx-embed v1 0.6B lane (Perplexity's
+refusals reduced, never a box's default, on TensorFold: 62 beside the Qwen4 35B-A3B FP8 lane, else 70), the DeepSeek V4.1 Flash
+1214 lane (beta: DeepSeek's mixture of experts in Baekpica's hVQ pack, DeepSeek's own Engram tables read from the
+disk, on ds4-dfm-rs, the box its own while it serves, never a box's default: 322), the pplx-embed v1 0.6B lane (Perplexity's
 embeddings model, on the CPU beside every lane, in the 27B lane's image: 3 beside it, else 57) and the Mistral Multimodal
 Embed 1B lane (Mistral's embeddings of texts and images, on the CPU beside every lane, in the 27B lane's image: 3 beside
 it, else 57), the OvisOCR3 lane (ATH-MaaS's OvisOCR3, on SGLang, in the 27B
@@ -860,6 +867,9 @@ without a terminal.
   --no-cyber-frost-35b  leave the Cyber-Frost 35B FP8 lane (TensorFold, 70 GB) out of this
                         run, the same way (./lanes/install-cyber-frost-35b.sh --uninstall)
   --with-cyber-frost-35b  install it whole now and prove it
+  --no-deepseek-v41     leave the DeepSeek V4.1 Flash 1214 lane (ds4-dfm-rs, 322 GB) out of
+                        this run, the same way (./lanes/install-deepseek-v41.sh --uninstall)
+  --with-deepseek-v41   install it whole now and prove it (in beta; it takes the box alone)
   --no-embeddings       leave the pplx-embed v1 0.6B lane (PyTorch, 57 GB) out of
                         this run, the same way (./lanes/install-embeddings.sh --uninstall)
   --with-embeddings     install it whole now and prove it
@@ -870,8 +880,9 @@ without a terminal.
                         the same way (./lanes/install-ocr.sh --uninstall)
   --with-ocr            install it whole now and prove it
   --no-speech           leave the speech lane out of this run (speech recognition
-                        and synthesis on the CPU, beside any lane, 2 GB; a box
-                        that has it keeps it: ./lanes/install-speech.sh --uninstall)
+                        and synthesis on the CPU, beside any lane but the
+                        DeepSeek V4.1 Flash 1214 lane, 2 GB; a box that has it
+                        keeps it: ./lanes/install-speech.sh --uninstall)
   --with-speech         install it or bring it up to date, and prove it again
   --all-weights         install every lane whole now (the flash beside the 27B,
                         the image, video, Kolibri, both Nemotron, the Flash
@@ -879,11 +890,11 @@ without a terminal.
                         MiniMax-H3-Image, the NVIDIA Nemotron Transcribe, the
                         Liquid AI LFM2.5 24B-A2B, the Liquid AI LFM3, the
                         Inkling 2 Mini, the Qwen4 35B-A3B, the Qwen4 35B-A3B
-                        FP8, the Cyber-Frost 35B FP8, the pplx-embed v1
-                        0.6B, the Mistral Multimodal Embed 1B and the OvisOCR3
-                        lanes), runtime and weights, about
-                        1555 GB of disk (1588 with the cache on another
-                        disk), and prove each new one
+                        FP8, the Cyber-Frost 35B FP8, the DeepSeek V4.1 Flash
+                        1214 (beta), the pplx-embed v1 0.6B, the Mistral
+                        Multimodal Embed 1B and the OvisOCR3 lanes), runtime
+                        and weights, about 1877 GB of disk (1910 with the
+                        cache on another disk), and prove each new one
                         (without it, each is prepared at its first Load from
                         the cockpit; --with-<lane> does the same for that one
                         lane)
@@ -1048,6 +1059,7 @@ INKLING_UNIT_PATH="/etc/systemd/system/qwen38-inkling.service"
 QWEN4_35B_UNIT_PATH="/etc/systemd/system/qwen38-qwen4-35b.service"
 QWEN4_35B_FP8_UNIT_PATH="/etc/systemd/system/qwen38-qwen4-35b-fp8.service"
 CYBER_FROST_35B_UNIT_PATH="/etc/systemd/system/qwen38-cyber-frost-35b.service"
+DEEPSEEK_V41_UNIT_PATH="/etc/systemd/system/qwen38-deepseek-v41.service"
 EMBEDDINGS_UNIT_PATH="/etc/systemd/system/qwen38-embed.service"
 CLIPSTRAL_UNIT_PATH="/etc/systemd/system/qwen38-clipstral.service"
 OCR_UNIT_PATH="/etc/systemd/system/qwen38-ocr.service"
@@ -1351,6 +1363,20 @@ if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-cyber-frost-35b.se
     echo "without making one of them the boot lane again. Switch from the cockpit when you want another."
   fi
 fi
+# And the DeepSeek V4.1 Flash 1214 lane (beta), under the same promise.
+DEEPSEEK_V41_BOOT=0
+if [ -z "$SECONDARY" ] && systemctl is-enabled --quiet qwen38-deepseek-v41.service 2>/dev/null \
+   && [ "$SGL_ENABLED" -eq 0 ] && [ "$FLASH_ENABLED" -eq 0 ]; then
+  if [ -n "$_ENV_MODEL_CHOICE" ]; then
+    echo "MODEL_CHOICE=$_ENV_MODEL_CHOICE given on a box booting the DeepSeek V4.1 Flash 1214 lane: making that text lane the boot lane again."
+  elif [ "$RECOMMENDED" -eq 1 ]; then
+    echo "--recommended on a box booting the DeepSeek V4.1 Flash 1214 lane: the 27B lane becomes the boot lane again$REC_AS."
+  else
+    DEEPSEEK_V41_BOOT=1
+    echo "The DeepSeek V4.1 Flash 1214 lane (beta) is this box's boot lane: this run brings the other lanes up to date"
+    echo "without making one of them the boot lane again. Switch from the cockpit when you want another."
+  fi
+fi
 # And the Qwen4 35B-A3B lane, under the same promise.
 QWEN4_35B_BOOT=0
 # A new 128 GB box serves the Qwen4 35B-A3B lane from its first install (since v1.63.0), where it served
@@ -1370,7 +1396,7 @@ NEW_BOX_MARK="$CONFIG_DIR/new-box-qwen4"
 NEW_BOX_QWEN4=0
 if [ -z "$SECONDARY" ] && [ "$MEM_CLASS" = 128 ] \
    && [ -z "$_ENV_MODEL_CHOICE" ] && [ "$NO_QWEN4_35B" -eq 0 ] && [ "$NO_SERVICE" -eq 0 ] && [ "$NO_START" -eq 0 ] \
-   && [ "$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT))" -eq 0 ] \
+   && [ "$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT))" -eq 0 ] \
    && [ ! -e "$CONFIG_DIR/installed.json" ] \
    && { { [ ! -s "$CONFIG_DIR/api-key" ] && [ ! -f "$SGL_UNIT_PATH" ] && [ ! -f "$FLASH_UNIT_PATH" ] && [ ! -f "$QWEN4_35B_UNIT_PATH" ]; } \
         || { [ -e "$NEW_BOX_MARK" ] && [ "$SGL_ENABLED" -eq 0 ] && [ "$FLASH_ENABLED" -eq 0 ]; }; }; then
@@ -1403,7 +1429,7 @@ if [ "$REC_QWEN4" -eq 1 ] && [ "$QWEN4_35B_BOOT" -eq 0 ]; then
   echo "--recommended on a 128 GB DGX Spark: this run loads the Qwen4 35B-A3B lane at its end, as the cockpit's Load does it,"
   echo "since a new box serves it; the 27B lane serves until then and stays its fallback."
 fi
-SIDE_BOOT=$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + QWEN4_35B_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT))
+SIDE_BOOT=$((IMAGE_BOOT + VIDEO_BOOT + KOLIBRI_BOOT + NEMOTRON_BOOT + NEMOTRON_SUPER_BOOT + FLASH_LOCAL_BOOT + ORNITH_122B_BOOT + FLASH_UNSLOTH_BOOT + IMAGE_H3_BOOT + TRANSCRIBE_BOOT + LFM25_BOOT + LFM3_BOOT + INKLING_BOOT + QWEN4_35B_BOOT + QWEN4_35B_FP8_BOOT + CYBER_FROST_35B_BOOT + DEEPSEEK_V41_BOOT))
 # Which text lane to bring up to date on that path. Both text units can be on disk with
 # neither enabled, since a switch to a side lane disables both, so enablement cannot say which
 # one was in use; switch-model.sh writes it down instead (lanes.sh: one record since v1.30, the
@@ -1896,6 +1922,9 @@ fi
 if [ "$NO_CYBER_FROST_35B" -eq 1 ] && [ "$WITH_CYBER_FROST_35B" -eq 1 ]; then
   printf -- '--no-cyber-frost-35b and --with-cyber-frost-35b contradict each other (drop one flag)\n' >&2; exit 1
 fi
+if [ "$NO_DEEPSEEK_V41" -eq 1 ] && [ "$WITH_DEEPSEEK_V41" -eq 1 ]; then
+  printf -- '--no-deepseek-v41 and --with-deepseek-v41 contradict each other (drop one flag)\n' >&2; exit 1
+fi
 if [ "$NO_EMBEDDINGS" -eq 1 ] && [ "$WITH_EMBEDDINGS" -eq 1 ]; then
   printf -- '--no-embeddings and --with-embeddings contradict each other (drop one flag)\n' >&2; exit 1
 fi
@@ -1993,6 +2022,11 @@ if [ "$WITH_CYBER_FROST_35B" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVIC
   printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-cyber-frost-35b.sh on its own.\n' >&2
   exit 1
 fi
+if [ "$WITH_DEEPSEEK_V41" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1 ]; }; then
+  printf -- '--with-deepseek-v41 needs the full install: it installs a systemd unit and proves it serves.\n' >&2
+  printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-deepseek-v41.sh on its own.\n' >&2
+  exit 1
+fi
 if [ "$WITH_EMBEDDINGS" -eq 1 ] && { [ "$NO_START" -eq 1 ] || [ "$NO_SERVICE" -eq 1 ]; }; then
   printf -- '--with-embeddings needs the full install: it installs a systemd unit and proves it serves.\n' >&2
   printf -- 'Run ./install.sh without --no-start/--no-service, or ./lanes/install-embeddings.sh on its own.\n' >&2
@@ -2056,6 +2090,7 @@ lane_title(){  # $1 a lane, by its flag's name: the name a run says
     image-h3) echo "MiniMax-H3-Image" ;; transcribe) echo "NVIDIA Nemotron Transcribe" ;;
     lfm25) echo "Liquid AI LFM2.5 24B-A2B" ;; lfm3) echo "Liquid AI LFM3" ;; inkling) echo "Inkling 2 Mini" ;; qwen4-35b) echo "Qwen4 35B-A3B" ;;
     qwen4-35b-fp8) echo "Qwen4 35B-A3B FP8" ;; cyber-frost-35b) echo "Cyber-Frost 35B FP8" ;;
+    deepseek-v41) echo "DeepSeek V4.1 Flash 1214" ;;
     embeddings) echo "pplx-embed v1 0.6B" ;; clipstral) echo "Mistral Multimodal Embed 1B" ;; ocr) echo "OvisOCR3" ;;
     *) echo "$1" ;;
   esac
@@ -2109,7 +2144,7 @@ case "$STARTS_NONE" in
     echo "It still starts with the box."
     HOW_TO_LOAD="  start it  : Load on its card in the cockpit's Lanes view, or sudo systemctl start $STOPPED" ;;
 esac
-WANT_IMAGE=0; WANT_VIDEO=0; WANT_FLASH=0; WANT_27B=0; WANT_KOLIBRI=0; WANT_NEMOTRON=0; WANT_NEMOTRON_SUPER=0; WANT_FLASH_LOCAL=0; WANT_ORNITH_122B=0; WANT_FLASH_UNSLOTH=0; WANT_IMAGE_H3=0; WANT_TRANSCRIBE=0; WANT_LFM25=0; WANT_LFM3=0; WANT_INKLING=0; WANT_QWEN4_35B=0; WANT_QWEN4_35B_FP8=0; WANT_CYBER_FROST_35B=0; WANT_EMBEDDINGS=0; WANT_CLIPSTRAL=0; WANT_OCR=0; WANT_SPEECH=0
+WANT_IMAGE=0; WANT_VIDEO=0; WANT_FLASH=0; WANT_27B=0; WANT_KOLIBRI=0; WANT_NEMOTRON=0; WANT_NEMOTRON_SUPER=0; WANT_FLASH_LOCAL=0; WANT_ORNITH_122B=0; WANT_FLASH_UNSLOTH=0; WANT_IMAGE_H3=0; WANT_TRANSCRIBE=0; WANT_LFM25=0; WANT_LFM3=0; WANT_INKLING=0; WANT_QWEN4_35B=0; WANT_QWEN4_35B_FP8=0; WANT_CYBER_FROST_35B=0; WANT_DEEPSEEK_V41=0; WANT_EMBEDDINGS=0; WANT_CLIPSTRAL=0; WANT_OCR=0; WANT_SPEECH=0
 TOO_BIG=()
 if [ -z "$SECONDARY" ]; then
   lane_wanted image "$NO_IMAGE" "$WITH_IMAGE"; WANT_IMAGE="$WANT"
@@ -2130,6 +2165,7 @@ if [ -z "$SECONDARY" ]; then
   lane_wanted qwen4-35b "$NO_QWEN4_35B" "$WITH_QWEN4_35B"; WANT_QWEN4_35B="$WANT"
   lane_wanted qwen4-35b-fp8 "$NO_QWEN4_35B_FP8" "$WITH_QWEN4_35B_FP8"; WANT_QWEN4_35B_FP8="$WANT"
   lane_wanted cyber-frost-35b "$NO_CYBER_FROST_35B" "$WITH_CYBER_FROST_35B"; WANT_CYBER_FROST_35B="$WANT"
+  lane_wanted deepseek-v41 "$NO_DEEPSEEK_V41" "$WITH_DEEPSEEK_V41"; WANT_DEEPSEEK_V41="$WANT"
   lane_wanted embeddings "$NO_EMBEDDINGS" "$WITH_EMBEDDINGS"; WANT_EMBEDDINGS="$WANT"
   lane_wanted clipstral "$NO_CLIPSTRAL" "$WITH_CLIPSTRAL"; WANT_CLIPSTRAL="$WANT"
   lane_wanted ocr "$NO_OCR" "$WITH_OCR"; WANT_OCR="$WANT"
@@ -2254,6 +2290,16 @@ side_gguf_begun(){  # $1 the lane's unit
   hf="$(unit_hf_cache "$1")"
   [ -n "$dir" ] && [ -n "$hf" ] && [ -d "$hf/hub/$dir" ]
 }
+# The DeepSeek V4.1 Flash 1214 lane on ds4-dfm-rs: the image its unit names, by its digest, and the model its first Load
+# assembled, which its unit mounts by its path (install-deepseek-v41.sh keeps the pack in a folder of its own, no
+# snapshot of the cache).
+side_ds4_begun(){  # $1 the lane's unit
+  local img base
+  img="$({ grep -m1 -oE '[^ ]+@sha256:[0-9a-f]{64}' "$1" 2>/dev/null || true; })"
+  { [ -n "$img" ] && docker image inspect "$img" >/dev/null 2>&1; } || return 1
+  base="$({ grep -m1 -oE 'source=[^,]+,target=/models/[^,]+[.]gguf,' "$1" 2>/dev/null || true; } | sed -E 's/^source=([^,]+),.*/\1/')"
+  [ -n "$base" ] && [ -s "$base" ]
+}
 # A TensorFold lane the same way: the image its unit names, by its digest, and the view its first Load made of its files in
 # the cache (tensorfold-lane.sh): the image alone says nothing of either, as the two run one image.
 side_tensorfold_begun(){  # $1 the lane's unit, $2 the lane
@@ -2263,7 +2309,8 @@ side_tensorfold_begun(){  # $1 the lane's unit, $2 the lane
   [ -d "$CONFIG_DIR/$2-view/model" ]
 }
 side_begun(){  # $1 lane (image, video, kolibri, nemotron, nemotron-super, flash-local, ornith-122b, flash-unsloth, image-h3,
-               # transcribe, lfm25, lfm3, inkling, qwen4-35b, qwen4-35b-fp8, cyber-frost-35b, embeddings, clipstral, ocr)
+               # transcribe, lfm25, lfm3, inkling, qwen4-35b, qwen4-35b-fp8, cyber-frost-35b, deepseek-v41, embeddings, clipstral,
+               # ocr)
   case "$1" in
     image|video|image-h3) [ -x "$(side_lane_dir "$1")/venv/bin/python" ] ;;
     kolibri) side_kolibri_image ;;
@@ -2279,6 +2326,7 @@ side_begun(){  # $1 lane (image, video, kolibri, nemotron, nemotron-super, flash
     qwen4-35b) side_pulled_begun "$QWEN4_35B_UNIT_PATH" ;;
     qwen4-35b-fp8) side_tensorfold_begun "$QWEN4_35B_FP8_UNIT_PATH" qwen4-35b-fp8 ;;
     cyber-frost-35b) side_tensorfold_begun "$CYBER_FROST_35B_UNIT_PATH" cyber-frost-35b ;;
+    deepseek-v41) side_ds4_begun "$DEEPSEEK_V41_UNIT_PATH" ;;
     embeddings) side_gguf_begun "$EMBEDDINGS_UNIT_PATH" ;;
     clipstral) side_gguf_begun "$CLIPSTRAL_UNIT_PATH" ;;
     ocr) side_gguf_begun "$OCR_UNIT_PATH" ;;
@@ -2385,7 +2433,7 @@ SPEECH_UNIT_PATH="/etc/systemd/system/qwen38-speech.service"
 # its unit, and a later run that took the unit for "installed" passed --no-smoke for good and called it up to date
 # (review of v1.58.0, 2026-11-23). While the marker is there, a plain run proves the lane again.
 SPEECH_UNPROVED="$CONFIG_DIR/speech.unproved"
-SPEECH_STATE=off; SPEECH_HAD=0
+SPEECH_STATE=off; SPEECH_HAD=0; SPEECH_ALONE=0
 speech_step(){  # $1 "beside" on a box that boots another lane than its text lane: nothing is proved beside what serves
   [ "$WANT_SPEECH" -eq 1 ] || return 0
   local opt=()
@@ -2396,13 +2444,21 @@ speech_step(){  # $1 "beside" on a box that boots another lane than its text lan
   elif [ "$SPEECH_HAD" -eq 1 ] && [ "$WITH_SPEECH" -eq 0 ] && [ ! -e "$SPEECH_UNPROVED" ]; then
     opt=(--no-smoke)
   fi
-  step "Speech lane (speech recognition and synthesis on the CPU, beside any lane)"
+  # The DeepSeek V4.1 Flash 1214 lane takes the box alone (serving, or the boot lane): the speech lane's launcher refuses to
+  # start beside it, and its installer its round trip. Its update goes through, its round trip waits for another lane
+  # (found in review, 2026-12-17: --with-speech said its update had not gone through)
+  SPEECH_ALONE=0
+  if [ "${#opt[@]}" -eq 0 ] && { systemctl -q is-active qwen38-deepseek-v41.service 2>/dev/null \
+       || systemctl -q is-enabled qwen38-deepseek-v41.service 2>/dev/null; }; then
+    opt=(--no-smoke); SPEECH_ALONE=1
+  fi
+  step "Speech lane (speech recognition and synthesis on the CPU, beside any lane but the DeepSeek V4.1 Flash 1214 lane)"
   if "$REPO_DIR/lanes/install-speech.sh" ${opt[@]+"${opt[@]}"}; then
     if [ "${#opt[@]}" -eq 0 ]; then
       SPEECH_STATE=proved; rm -f "$SPEECH_UNPROVED"
-    elif [ "$SPEECH_HAD" -eq 0 ] || [ -e "$SPEECH_UNPROVED" ]; then
-      # installed and never proved (a box booting another lane): said, and the next plain run of a box back on its
-      # text lane proves it
+    elif [ "$SPEECH_ALONE" -eq 1 ] || [ "$SPEECH_HAD" -eq 0 ] || [ -e "$SPEECH_UNPROVED" ]; then
+      # installed and never proved (a box booting another lane, or the DeepSeek lane's): said, and the next plain run of
+      # a box back on its text lane proves it
       SPEECH_STATE=unproved; : > "$SPEECH_UNPROVED"
     else
       SPEECH_STATE=installed
@@ -2416,7 +2472,8 @@ speech_line(){  # the summary's line for it
   case "$SPEECH_STATE" in
     proved)    echo "  Speech     : installed and proved it hears what it says; start it from the cockpit (or: sudo systemctl start qwen38-speech.service); docs/speech-lane.md" ;;
     installed) echo "  Speech     : installed and up to date$(systemctl is-active --quiet qwen38-speech.service 2>/dev/null && echo ', running')" ;;
-    unproved)  echo "  Speech     : installed, its round trip not run beside the lane that serves: ./install.sh --with-speech (or ./lanes/install-speech.sh) proves it" ;;
+    unproved)  if [ "$SPEECH_ALONE" -eq 1 ]; then echo "  Speech     : installed, its round trip not run: the DeepSeek V4.1 Flash 1214 lane takes the box alone, and this lane does not start beside it; load another lane, then ./install.sh --with-speech proves it"
+               else echo "  Speech     : installed, its round trip not run beside the lane that serves: ./install.sh --with-speech (or ./lanes/install-speech.sh) proves it"; fi ;;
     # an update that failed leaves the lane that was there as it was: not the same news as a lane that never came
     failed)    if [ "$SPEECH_HAD" -eq 1 ]; then echo "  Speech     : its update did NOT go through, see its NOTE above; the lane installed before is as it was: ./lanes/install-speech.sh tries again"
                else echo "  Speech     : NOT ready, see its NOTE above: ./lanes/install-speech.sh installs it"; fi ;;
@@ -2751,7 +2808,7 @@ if [ "$ALL_WEIGHTS" -eq 0 ]; then
             qwen38-image.service qwen38-video.service qwen38-image-h3.service qwen38-kolibri.service \
             qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service \
             qwen38-flash-unsloth.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service \
-            qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
+            qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
     # unit NAMES, as /etc/systemd/system/ is put before them: the *_UNIT_PATH variables are whole paths, and the
     # path they made never existed, so a box holding Kolibri, Nemotron, FP4-Local, Ornith or Unsloth alone did not
     # arm the wait (the CI of 550345d, test_lane_lists_whole, and the box-only test, whose decor gave bare names)
@@ -2923,6 +2980,8 @@ if [ -z "$SECONDARY" ] && ss -tlnH 2>/dev/null | awk '{print $4}' | grep -q ":$P
     echo "Note: the Qwen4 35B-A3B FP8 lane is serving on :$PORT; this run updates the lanes beside it."
   elif docker inspect qwen38-cyber-frost-35b --format '{{join .Args " "}}' 2>/dev/null | grep -qE -- "--port ${PORT}(\s|$)"; then
     echo "Note: the Cyber-Frost 35B FP8 lane is serving on :$PORT; this run updates the lanes beside it."
+  elif docker inspect qwen38-deepseek-v41 --format '{{join .Args " "}}' 2>/dev/null | grep -qE -- "--port ${PORT}(\s|$)"; then
+    echo "Note: the DeepSeek V4.1 Flash 1214 lane is serving on :$PORT; this run updates the lanes beside it."
   else
     die "Port $PORT is already in use by another program (see: ss -tlnp | grep :$PORT). Free it, or install with PORT=<other> ./install.sh"
   fi
@@ -3713,7 +3772,7 @@ OC_PORT="$PROXY_PORT"
 # box (nobody should be offered a model that nothing serves); the model being
 # installed right now always appears. The default model is the one being
 # installed. json.dump writes the file: no hand-escaping.
-OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_QWEN4_35B=0; OC_QWEN4_35B_FP8=0; OC_CYBER_FROST_35B=0
+OC_27B=0; OC_FLASH=0; OC_KOLIBRI=0; OC_NEMOTRON=0; OC_NEMOTRON_SUPER=0; OC_FLASH_LOCAL=0; OC_ORNITH_122B=0; OC_FLASH_UNSLOTH=0; OC_LFM25=0; OC_LFM3=0; OC_INKLING=0; OC_QWEN4_35B=0; OC_QWEN4_35B_FP8=0; OC_CYBER_FROST_35B=0; OC_DEEPSEEK_V41=0
 { [ "$LANE" = "27b" ] || [ -f "$SGL_UNIT_PATH" ]; } && OC_27B=1
 { [ "$LANE" = "flash" ] || [ -f "$FLASH_UNIT_PATH" ]; } && OC_FLASH=1
 # The Kolibri lane is installed at the end of a run (install-kolibri.sh): its provider comes
@@ -3829,6 +3888,17 @@ if [ "$OC_CYBER_FROST_35B" -eq 1 ]; then
   OC_CYBER_FROST_35B_CTX="${OC_CYBER_FROST_35B_PAIR%% *}"; OC_CYBER_FROST_35B_OUT="$(echo "$OC_CYBER_FROST_35B_PAIR" | cut -d' ' -f2)"
   OC_CYBER_FROST_35B_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label cyber-frost-35b 524288 || true)"
 fi
+# The DeepSeek V4.1 Flash 1214 lane (beta), its own provider with its unit, at the window its clients are given, 524,288
+# tokens (clients/oc-deepseek-v41.py, WINDOW, says why).
+[ -f "$DEEPSEEK_V41_UNIT_PATH" ] && OC_DEEPSEEK_V41=1
+OC_DEEPSEEK_V41_CTX=""; OC_DEEPSEEK_V41_OUT=""; OC_DEEPSEEK_V41_NAME=""; OC_DEEPSEEK_V41_WINDOW=""
+if [ "$OC_DEEPSEEK_V41" -eq 1 ]; then
+  OC_DEEPSEEK_V41_WINDOW=524288
+  OC_DEEPSEEK_V41_PAIR="$("$REPO_DIR/clients/oc-limits.sh" deepseek-v41)" \
+    || die "oc-limits.sh refused deepseek-v41 (repo bug: please open an issue)"
+  OC_DEEPSEEK_V41_CTX="${OC_DEEPSEEK_V41_PAIR%% *}"; OC_DEEPSEEK_V41_OUT="$(echo "$OC_DEEPSEEK_V41_PAIR" | cut -d' ' -f2)"
+  OC_DEEPSEEK_V41_NAME="$(python3 "$REPO_DIR/clients/oc-point-default.py" --label deepseek-v41 "$OC_DEEPSEEK_V41_WINDOW" || true)"
+fi
 # The Qwen4 35B-A3B lane, its own provider (its own served model) with its unit, at its one window.
 # a new box (NEW_BOX_QWEN4) installs its unit further down this run, and serves it: opencode points at it from the start
 { [ -f "$QWEN4_35B_UNIT_PATH" ] || [ "$NEW_BOX_QWEN4" -eq 1 ]; } && OC_QWEN4_35B=1
@@ -3936,6 +4006,10 @@ if [ "$CYBER_FROST_35B_BOOT" -eq 1 ] && [ "$OC_CYBER_FROST_35B" -eq 1 ] && [ -n 
   OC_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$OC_CYBER_FROST_35B_CTX")" \
     || die "oc-limits.sh --preserve failed for $OC_CYBER_FROST_35B_CTX (repo bug: please open an issue)"
 fi
+if [ "$DEEPSEEK_V41_BOOT" -eq 1 ] && [ "$OC_DEEPSEEK_V41" -eq 1 ] && [ -n "$OC_DEEPSEEK_V41_CTX" ]; then
+  OC_KEEP="$("$REPO_DIR/clients/oc-limits.sh" --preserve "$OC_DEEPSEEK_V41_CTX")" \
+    || die "oc-limits.sh --preserve failed for $OC_DEEPSEEK_V41_CTX (repo bug: please open an issue)"
+fi
 if [ "$QWEN4_35B_BOOT" -eq 1 ] && [ "$OC_QWEN4_35B" -eq 1 ] && [ -n "$OC_QWEN4_35B_CTX" ]; then
   if [ -n "$OC_QWEN4_35B_KEPT" ]; then
     # the compaction the kept block gives; none (a block written by hand with too little room for a prompt) is no fit to
@@ -4032,6 +4106,8 @@ OC_QWEN4_35B_FP8="$OC_QWEN4_35B_FP8" OC_QWEN4_35B_FP8_CTX="$OC_QWEN4_35B_FP8_CTX
 OC_QWEN4_35B_FP8_NAME="$OC_QWEN4_35B_FP8_NAME" OC_QWEN4_35B_FP8_BOOT="$QWEN4_35B_FP8_BOOT" \
 OC_CYBER_FROST_35B="$OC_CYBER_FROST_35B" OC_CYBER_FROST_35B_CTX="$OC_CYBER_FROST_35B_CTX" OC_CYBER_FROST_35B_OUT="$OC_CYBER_FROST_35B_OUT" \
 OC_CYBER_FROST_35B_NAME="$OC_CYBER_FROST_35B_NAME" OC_CYBER_FROST_35B_BOOT="$CYBER_FROST_35B_BOOT" \
+OC_DEEPSEEK_V41="$OC_DEEPSEEK_V41" OC_DEEPSEEK_V41_CTX="$OC_DEEPSEEK_V41_CTX" OC_DEEPSEEK_V41_OUT="$OC_DEEPSEEK_V41_OUT" \
+OC_DEEPSEEK_V41_NAME="$OC_DEEPSEEK_V41_NAME" OC_DEEPSEEK_V41_BOOT="$DEEPSEEK_V41_BOOT" \
 OC_KEEP="$OC_KEEP" OC_PIN="$OPENCODE_PIN" OC_DENY="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" --deny-permission)" \
 OC_DENY_V2="$(python3 "$REPO_DIR/clients/oc-merge-limits.py" --deny-permissions)" \
 OC_MAJOR="${OC_SERVE_MAJOR:-${OPENCODE_MAJOR:-1}}" \
@@ -4218,6 +4294,15 @@ if os.environ.get("OC_CYBER_FROST_35B") == "1":
                                                  int(os.environ["OC_CYBER_FROST_35B_CTX"]), int(os.environ["OC_CYBER_FROST_35B_OUT"]),
                                                  os.environ.get("OC_CYBER_FROST_35B_NAME") or "Cyber-Frost 35B FP8 (local, 524K)",
                                                  "cyber-frost-35b")
+if os.environ.get("OC_DEEPSEEK_V41") == "1":
+    # one definition, shared with switch-model.sh (oc-deepseek-v41.py says why)
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("oc_deepseek_v41", os.path.join(os.environ["OC_REPO_DIR"], "clients/oc-deepseek-v41.py"))
+    ocds = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ocds)
+    providers["deepseek-v41"] = ocds.provider(base_url, f"{cfg_dir}/api-key",
+                                              int(os.environ["OC_DEEPSEEK_V41_CTX"]), int(os.environ["OC_DEEPSEEK_V41_OUT"]),
+                                              os.environ.get("OC_DEEPSEEK_V41_NAME") or "DeepSeek V4.1 Flash 1214 (local, beta)")
 
 default = "flashnext/qwen3.8-flash-next" if lane == "flash" else "qwen38/qwen3.8-27b"
 if os.environ.get("OC_KOLIBRI_BOOT") == "1" and "kolibri" in providers:
@@ -4244,6 +4329,8 @@ if os.environ.get("OC_QWEN4_35B_FP8_BOOT") == "1" and "qwen4-35b-fp8" in provide
     default = "qwen4-35b-fp8/qwen4-35b-a3b-fp8"
 if os.environ.get("OC_CYBER_FROST_35B_BOOT") == "1" and "cyber-frost-35b" in providers:
     default = "cyber-frost-35b/cyber-frost-35b-fp8"
+if os.environ.get("OC_DEEPSEEK_V41_BOOT") == "1" and "deepseek-v41" in providers:
+    default = "deepseek-v41/deepseek-v4.1-flash"
 # Compaction is global in opencode.json, not per-model, so it is sized from the
 # INSTALLED target (oc-limits.sh --preserve) and rewritten by every install and
 # switch. preserve_recent_tokens exists because opencode's own default clamps it
@@ -4340,7 +4427,7 @@ if [ ! -e "$OC_USER_CFG" ]; then
   install -m 644 "$CONFIG_DIR/opencode.json" "$OC_USER_CFG"
   echo "  no opencode config yet: installed this repo's at $OC_USER_CFG"
   # the copy carries the shell rules for the hosts of Cohere's report already (deny_permission)
-elif ! grep -qsE '"(qwen38|flashnext|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b)"' "$OC_USER_CFG"; then
+elif ! grep -qsE '"(qwen38|flashnext|kolibri|nemotron|nemotron-super|flash-local|ornith-122b|flash-unsloth|lfm25|lfm3|inkling|qwen4-35b|qwen4-35b-fp8|cyber-frost-35b|deepseek-v41)"' "$OC_USER_CFG"; then
   # the user's own config, with none of this repo's providers in it: theirs to merge
   echo "  your $OC_USER_CFG has no provider for this box: merge the \"qwen38\" (or \"flashnext\")"
   echo "  block from $CONFIG_DIR/opencode.json into it (docs/opencode.md). oc and the Agent tab"
@@ -4503,6 +4590,10 @@ fi
 if [ "$CYBER_FROST_35B_BOOT" -eq 1 ] && [ "$OC_CYBER_FROST_35B" -eq 1 ]; then
   # the Cyber-Frost 35B FP8 lane is this box's lane, as its operator chose: opencode's default stays on it
   OC_POINT_LANE=cyber-frost-35b; OC_POINT_CHOICE=cyber-frost-35b; OC_POINT_WINDOW=524288
+fi
+if [ "$DEEPSEEK_V41_BOOT" -eq 1 ] && [ "$OC_DEEPSEEK_V41" -eq 1 ]; then
+  # the DeepSeek V4.1 Flash 1214 lane is this box's lane, as its operator chose: opencode's default stays on it
+  OC_POINT_LANE=deepseek-v41; OC_POINT_CHOICE=deepseek-v41; OC_POINT_WINDOW="${OC_DEEPSEEK_V41_WINDOW:-524288}"
 fi
 python3 "$REPO_DIR/clients/oc-point-default.py" "$CONFIG_DIR/opencode.json" "$OC_POINT_LANE" "$OC_POINT_CHOICE" "$OC_POINT_WINDOW" \
   || die "could not point the generated opencode config at the installed lane"
@@ -4962,7 +5053,45 @@ render_tpl() {  # $1 template file; substituted result on stdout
 # a mktemp and its rm left the rendered file in /tmp (2026-10-03). Subshells reset the trap.
 RENDERED=()
 forget_rendered(){ local f; for f in "${RENDERED[@]}"; do if [ -f "$f" ]; then rm -f -- "$f"; fi; done; return 0; }
-trap 'forget_rendered; forget_run_mark; forget_sudo_keeper' EXIT
+# The lanes beside every lane that the DeepSeek V4.1 Flash 1214 lane's proof stopped (it takes the box alone) start
+# again however the run ends: a run cut short during that proof (a Ctrl-C, a closed terminal, a die) left them stopped
+# (found in review, 2026-12-17). Cut short by a signal, this shell does not wait for its proof, whose own trap stops the
+# lane it started: they start once that lane is stopped (its docker stop takes 30 s at most, its memory freed with it),
+# 90 s at most; still there then (this run killed alone, its proof going on), they would refuse to start beside it, and
+# the command that starts them is said instead. A lane that does not run 35 s after its start (its unit's head refuses
+# with exit 78, which its unit does not restart, its memory gate after 30 s at most) is said too (found in the reviews
+# of that trap: is-active, false while the lane was still stopping, ended the wait at once).
+DSV_HELD=""
+unit_there(){  # $1 a unit: running, or on its way in or out
+  case "$(systemctl show -p ActiveState --value "$1" 2>/dev/null)" in active|activating|deactivating|reloading) return 0 ;; esac
+  return 1
+}
+# what it says comes after what it does, and cannot end it: under set -e, an echo to a closed terminal (its write fails)
+# or to a pipe whose reader went with the run (SIGPIPE) ended this trap before any start (found in review, 2026-12-17)
+held_say(){ ( printf '%s\n' "$*" ) 2>/dev/null || true; }
+start_held(){
+  local u up
+  [ -n "$DSV_HELD" ] || return 0
+  for _ in $(seq 90); do unit_there qwen38-deepseek-v41.service || break; sleep 1; done
+  if unit_there qwen38-deepseek-v41.service; then
+    held_say "NOTE: the DeepSeek V4.1 Flash 1214 lane still runs, and the lanes its proof stopped refuse to start beside it. Once it is stopped: sudo systemctl start$DSV_HELD"
+  else
+    for u in $DSV_HELD; do sudo systemctl start "$u" || true; done
+    held_say "started again the lanes the DeepSeek V4.1 Flash 1214 lane's proof stopped:$DSV_HELD"
+    for _ in $(seq 35); do
+      up=0; for u in $DSV_HELD; do ! systemctl is-active --quiet "$u" 2>/dev/null || up=1; done
+      [ "$up" = 1 ] || break
+      sleep 1
+    done
+    for u in $DSV_HELD; do
+      systemctl is-active --quiet "$u" 2>/dev/null \
+        || held_say "NOTE: $u did not start again after the DeepSeek V4.1 Flash 1214 lane's proof (journalctl -u $u says why): sudo systemctl start $u"
+    done
+  fi
+  DSV_HELD=""
+  return 0
+}
+trap 'forget_rendered; forget_run_mark; start_held; forget_sudo_keeper' EXIT
 if [ "$LANE" = "flash" ]; then
   mkdir -p "$PLE_DIR"
   # The docker-run command lives in a plain launch script, not in ExecStart:
@@ -5099,6 +5228,10 @@ if [ -z "$SECONDARY" ] && [ "$CYBER_FROST_35B_BOOT" -eq 0 ] && systemctl is-enab
   echo "disabling the Cyber-Frost 35B FP8 lane at boot (unit kept, switch back anytime from the cockpit)"
   sudo systemctl disable qwen38-cyber-frost-35b.service
 fi
+if [ -z "$SECONDARY" ] && [ "$DEEPSEEK_V41_BOOT" -eq 0 ] && systemctl is-enabled --quiet qwen38-deepseek-v41.service 2>/dev/null; then
+  echo "disabling the DeepSeek V4.1 Flash 1214 lane at boot (unit kept, switch back anytime from the cockpit)"
+  sudo systemctl disable qwen38-deepseek-v41.service
+fi
 KEEPALIVE_UNIT="qwen38-keepalive.service"
 KA_CHANGED=0      # whether this run changed what the proxy runs (see its restart below)
 # The proxy, its code and its unit are the serving run's (see the secondary run above).
@@ -5184,7 +5317,7 @@ if [ -n "$SECONDARY" ]; then
   fi
   exit 0
 fi
-if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ] && [ "$VIDEO_BOOT" -eq 0 ] && [ "$KOLIBRI_BOOT" -eq 0 ] && [ "$NEMOTRON_BOOT" -eq 0 ] && [ "$NEMOTRON_SUPER_BOOT" -eq 0 ] && [ "$FLASH_LOCAL_BOOT" -eq 0 ] && [ "$ORNITH_122B_BOOT" -eq 0 ] && [ "$FLASH_UNSLOTH_BOOT" -eq 0 ] && [ "$IMAGE_H3_BOOT" -eq 0 ] && [ "$TRANSCRIBE_BOOT" -eq 0 ] && [ "$LFM25_BOOT" -eq 0 ] && [ "$LFM3_BOOT" -eq 0 ] && [ "$INKLING_BOOT" -eq 0 ] && [ "$QWEN4_35B_BOOT" -eq 0 ] && [ "$QWEN4_35B_FP8_BOOT" -eq 0 ] && [ "$CYBER_FROST_35B_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then
+if [ -z "$ATS_CANNOT" ] && [ "$IMAGE_BOOT" -eq 0 ] && [ "$VIDEO_BOOT" -eq 0 ] && [ "$KOLIBRI_BOOT" -eq 0 ] && [ "$NEMOTRON_BOOT" -eq 0 ] && [ "$NEMOTRON_SUPER_BOOT" -eq 0 ] && [ "$FLASH_LOCAL_BOOT" -eq 0 ] && [ "$ORNITH_122B_BOOT" -eq 0 ] && [ "$FLASH_UNSLOTH_BOOT" -eq 0 ] && [ "$IMAGE_H3_BOOT" -eq 0 ] && [ "$TRANSCRIBE_BOOT" -eq 0 ] && [ "$LFM25_BOOT" -eq 0 ] && [ "$LFM3_BOOT" -eq 0 ] && [ "$INKLING_BOOT" -eq 0 ] && [ "$QWEN4_35B_BOOT" -eq 0 ] && [ "$QWEN4_35B_FP8_BOOT" -eq 0 ] && [ "$CYBER_FROST_35B_BOOT" -eq 0 ] && [ "$DEEPSEEK_V41_BOOT" -eq 0 ] && [ -z "$STARTS_NONE" ]; then
   sudo systemctl enable "$UNIT_NAME"
   text_lane_note "$UNIT_NAME"
 else
@@ -5306,6 +5439,10 @@ else
     side_install cyber-frost-35b "$(side_mode cyber-frost-35b "$WITH_CYBER_FROST_35B")" "$WITH_CYBER_FROST_35B" \
       || echo "NOTE: the Cyber-Frost 35B FP8 lane did not install or update; retry with ./lanes/install-cyber-frost-35b.sh --no-smoke"
   fi
+  if [ "$WANT_DEEPSEEK_V41" -eq 1 ]; then
+    side_install deepseek-v41 "$(side_mode deepseek-v41 "$WITH_DEEPSEEK_V41")" "$WITH_DEEPSEEK_V41" \
+      || echo "NOTE: the DeepSeek V4.1 Flash 1214 lane did not install or update; retry with ./lanes/install-deepseek-v41.sh --no-smoke"
+  fi
   if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
     side_install embeddings "$(side_mode embeddings "$WITH_EMBEDDINGS")" "$WITH_EMBEDDINGS" \
       || echo "NOTE: the pplx-embed v1 0.6B lane did not install or update; retry with ./lanes/install-embeddings.sh --no-smoke"
@@ -5356,6 +5493,7 @@ else
   [ "$QWEN4_35B_BOOT" -eq 1 ] && SERVING_LANE="Qwen4 35B-A3B"
   [ "$QWEN4_35B_FP8_BOOT" -eq 1 ] && SERVING_LANE="Qwen4 35B-A3B FP8"
   [ "$CYBER_FROST_35B_BOOT" -eq 1 ] && SERVING_LANE="Cyber-Frost 35B FP8"
+  [ "$DEEPSEEK_V41_BOOT" -eq 1 ] && SERVING_LANE="DeepSeek V4.1 Flash 1214"
   # what a run that starts no lane leaves as it was (STARTS_NONE)
   STAYS=""
   case "$STARTS_NONE" in
@@ -5685,7 +5823,7 @@ except Exception as e:
     # New here, and proved when this run builds it whole: a lane with no unit yet, or one whose
     # runtime is not on the box (installed on demand, its units only: --all-weights on such a
     # box built every lane and proved none, found in review, 2026-10-15).
-    IMAGE_FRESH=0; VIDEO_FRESH=0; KOLIBRI_FRESH=0; NEMOTRON_FRESH=0; NEMOTRON_SUPER_FRESH=0; FLASH_LOCAL_FRESH=0; ORNITH_122B_FRESH=0; FLASH_UNSLOTH_FRESH=0; IMAGE_H3_FRESH=0; TRANSCRIBE_FRESH=0; LFM25_FRESH=0; LFM3_FRESH=0; INKLING_FRESH=0; QWEN4_35B_FRESH=0; QWEN4_35B_FP8_FRESH=0; CYBER_FROST_35B_FRESH=0; EMBEDDINGS_FRESH=0; CLIPSTRAL_FRESH=0; OCR_FRESH=0
+    IMAGE_FRESH=0; VIDEO_FRESH=0; KOLIBRI_FRESH=0; NEMOTRON_FRESH=0; NEMOTRON_SUPER_FRESH=0; FLASH_LOCAL_FRESH=0; ORNITH_122B_FRESH=0; FLASH_UNSLOTH_FRESH=0; IMAGE_H3_FRESH=0; TRANSCRIBE_FRESH=0; LFM25_FRESH=0; LFM3_FRESH=0; INKLING_FRESH=0; QWEN4_35B_FRESH=0; QWEN4_35B_FP8_FRESH=0; CYBER_FROST_35B_FRESH=0; DEEPSEEK_V41_FRESH=0; EMBEDDINGS_FRESH=0; CLIPSTRAL_FRESH=0; OCR_FRESH=0
     { [ -f /etc/systemd/system/qwen38-image.service ] && side_begun image; } || IMAGE_FRESH=1
     { [ -f /etc/systemd/system/qwen38-video.service ] && side_begun video; } || VIDEO_FRESH=1
     { [ -f "$KOLIBRI_UNIT_PATH" ] && side_begun kolibri; } || KOLIBRI_FRESH=1
@@ -5702,10 +5840,11 @@ except Exception as e:
     { [ -f "$QWEN4_35B_UNIT_PATH" ] && side_begun qwen4-35b; } || QWEN4_35B_FRESH=1
     { [ -f "$QWEN4_35B_FP8_UNIT_PATH" ] && side_begun qwen4-35b-fp8; } || QWEN4_35B_FP8_FRESH=1
     { [ -f "$CYBER_FROST_35B_UNIT_PATH" ] && side_begun cyber-frost-35b; } || CYBER_FROST_35B_FRESH=1
+    { [ -f "$DEEPSEEK_V41_UNIT_PATH" ] && side_begun deepseek-v41; } || DEEPSEEK_V41_FRESH=1
     { [ -f "$EMBEDDINGS_UNIT_PATH" ] && side_begun embeddings; } || EMBEDDINGS_FRESH=1
     { [ -f "$CLIPSTRAL_UNIT_PATH" ] && side_begun clipstral; } || CLIPSTRAL_FRESH=1
     { [ -f "$OCR_UNIT_PATH" ] && side_begun ocr; } || OCR_FRESH=1
-    IMAGE_STATE=off; VIDEO_STATE=off; KOLIBRI_STATE=off; NEMOTRON_STATE=off; NEMOTRON_SUPER_STATE=off; FLASH_LOCAL_STATE=off; ORNITH_122B_STATE=off; FLASH_UNSLOTH_STATE=off; IMAGE_H3_STATE=off; TRANSCRIBE_STATE=off; LFM25_STATE=off; LFM3_STATE=off; INKLING_STATE=off; QWEN4_35B_STATE=off; QWEN4_35B_FP8_STATE=off; CYBER_FROST_35B_STATE=off; EMBEDDINGS_STATE=off; CLIPSTRAL_STATE=off; OCR_STATE=off
+    IMAGE_STATE=off; VIDEO_STATE=off; KOLIBRI_STATE=off; NEMOTRON_STATE=off; NEMOTRON_SUPER_STATE=off; FLASH_LOCAL_STATE=off; ORNITH_122B_STATE=off; FLASH_UNSLOTH_STATE=off; IMAGE_H3_STATE=off; TRANSCRIBE_STATE=off; LFM25_STATE=off; LFM3_STATE=off; INKLING_STATE=off; QWEN4_35B_STATE=off; QWEN4_35B_FP8_STATE=off; CYBER_FROST_35B_STATE=off; DEEPSEEK_V41_STATE=off; EMBEDDINGS_STATE=off; CLIPSTRAL_STATE=off; OCR_STATE=off
     if [ "$WANT_IMAGE" -eq 1 ]; then
       step "Qwen-Image 2.1 lane (text-to-image, editing, native RGBA)"
       IMAGE_MODE="$(side_mode image "$WITH_IMAGE")"
@@ -5836,6 +5975,14 @@ except Exception as e:
         echo "NOTE: the Cyber-Frost 35B FP8 lane did not install (the lines above say why); the rest goes on."
       fi
     fi
+    if [ "$WANT_DEEPSEEK_V41" -eq 1 ]; then
+      step "DeepSeek V4.1 Flash 1214 lane (beta: DeepSeek's mixture of experts in Baekpica's hVQ pack, on ds4-dfm-rs, the box alone)"
+      DEEPSEEK_V41_MODE="$(side_mode deepseek-v41 "$WITH_DEEPSEEK_V41")"
+      if side_install deepseek-v41 "$DEEPSEEK_V41_MODE" "$WITH_DEEPSEEK_V41"; then DEEPSEEK_V41_STATE=installed; { [ "$DEEPSEEK_V41_MODE" = --units-only ] || side_waited deepseek-v41; } && DEEPSEEK_V41_STATE=units; else
+        DEEPSEEK_V41_STATE=failed
+        echo "NOTE: the DeepSeek V4.1 Flash 1214 lane did not install (the lines above say why); the rest goes on."
+      fi
+    fi
     if [ "$WANT_EMBEDDINGS" -eq 1 ]; then
       step "pplx-embed v1 0.6B lane (embeddings of texts, on the CPU, beside every lane)"
       EMBEDDINGS_MODE="$(side_mode embeddings "$WITH_EMBEDDINGS")"
@@ -5866,7 +6013,7 @@ except Exception as e:
     SECOND_WITH=0
     { [ "$SECOND_LANE" = flash ] && [ "$WITH_FLASH" -eq 1 ]; } && SECOND_WITH=1
     { [ "$SECOND_LANE" = 27b ] && [ "$WITH_27B" -eq 1 ]; } && SECOND_WITH=1
-    PROVE_SECOND=0; PROVE_IMAGE=0; PROVE_VIDEO=0; PROVE_KOLIBRI=0; PROVE_NEMOTRON=0; PROVE_NEMOTRON_SUPER=0; PROVE_FLASH_LOCAL=0; PROVE_ORNITH_122B=0; PROVE_FLASH_UNSLOTH=0; PROVE_IMAGE_H3=0; PROVE_TRANSCRIBE=0; PROVE_LFM25=0; PROVE_LFM3=0; PROVE_INKLING=0; PROVE_QWEN4_35B=0; PROVE_QWEN4_35B_FP8=0; PROVE_CYBER_FROST_35B=0; PROVE_EMBEDDINGS=0; PROVE_CLIPSTRAL=0; PROVE_OCR=0
+    PROVE_SECOND=0; PROVE_IMAGE=0; PROVE_VIDEO=0; PROVE_KOLIBRI=0; PROVE_NEMOTRON=0; PROVE_NEMOTRON_SUPER=0; PROVE_FLASH_LOCAL=0; PROVE_ORNITH_122B=0; PROVE_FLASH_UNSLOTH=0; PROVE_IMAGE_H3=0; PROVE_TRANSCRIBE=0; PROVE_LFM25=0; PROVE_LFM3=0; PROVE_INKLING=0; PROVE_QWEN4_35B=0; PROVE_QWEN4_35B_FP8=0; PROVE_CYBER_FROST_35B=0; PROVE_DEEPSEEK_V41=0; PROVE_EMBEDDINGS=0; PROVE_CLIPSTRAL=0; PROVE_OCR=0
     { [ "$SECOND_STATE" = installed ] && { [ "$SECOND_NEW" -eq 1 ] || [ "$SECOND_WITH" -eq 1 ]; }; } && PROVE_SECOND=1
     { [ "$IMAGE_STATE" = installed ] && { [ "$IMAGE_FRESH" -eq 1 ] || [ "$WITH_IMAGE" -eq 1 ]; }; } && PROVE_IMAGE=1
     { [ "$VIDEO_STATE" = installed ] && { [ "$VIDEO_FRESH" -eq 1 ] || [ "$WITH_VIDEO" -eq 1 ]; }; } && PROVE_VIDEO=1
@@ -5884,6 +6031,7 @@ except Exception as e:
     { [ "$QWEN4_35B_STATE" = installed ] && { [ "$QWEN4_35B_FRESH" -eq 1 ] || [ "$WITH_QWEN4_35B" -eq 1 ]; }; } && PROVE_QWEN4_35B=1
     { [ "$QWEN4_35B_FP8_STATE" = installed ] && { [ "$QWEN4_35B_FP8_FRESH" -eq 1 ] || [ "$WITH_QWEN4_35B_FP8" -eq 1 ]; }; } && PROVE_QWEN4_35B_FP8=1
     { [ "$CYBER_FROST_35B_STATE" = installed ] && { [ "$CYBER_FROST_35B_FRESH" -eq 1 ] || [ "$WITH_CYBER_FROST_35B" -eq 1 ]; }; } && PROVE_CYBER_FROST_35B=1
+    { [ "$DEEPSEEK_V41_STATE" = installed ] && { [ "$DEEPSEEK_V41_FRESH" -eq 1 ] || [ "$WITH_DEEPSEEK_V41" -eq 1 ]; }; } && PROVE_DEEPSEEK_V41=1
     { [ "$EMBEDDINGS_STATE" = installed ] && { [ "$EMBEDDINGS_FRESH" -eq 1 ] || [ "$WITH_EMBEDDINGS" -eq 1 ]; }; } && PROVE_EMBEDDINGS=1
     { [ "$CLIPSTRAL_STATE" = installed ] && { [ "$CLIPSTRAL_FRESH" -eq 1 ] || [ "$WITH_CLIPSTRAL" -eq 1 ]; }; } && PROVE_CLIPSTRAL=1
     { [ "$OCR_STATE" = installed ] && { [ "$OCR_FRESH" -eq 1 ] || [ "$WITH_OCR" -eq 1 ]; }; } && PROVE_OCR=1
@@ -5899,7 +6047,7 @@ except Exception as e:
     if [ "$PROVE_OCR" -eq 1 ]; then
       if "$REPO_DIR/lanes/install-ocr.sh"; then OCR_STATE=proved; else OCR_STATE=unproved; fi
     fi
-    if [ $((PROVE_SECOND + PROVE_IMAGE + PROVE_VIDEO + PROVE_KOLIBRI + PROVE_NEMOTRON + PROVE_NEMOTRON_SUPER + PROVE_FLASH_LOCAL + PROVE_ORNITH_122B + PROVE_FLASH_UNSLOTH + PROVE_IMAGE_H3 + PROVE_TRANSCRIBE + PROVE_LFM25 + PROVE_LFM3 + PROVE_INKLING + PROVE_QWEN4_35B + PROVE_QWEN4_35B_FP8 + PROVE_CYBER_FROST_35B)) -gt 0 ]; then
+    if [ $((PROVE_SECOND + PROVE_IMAGE + PROVE_VIDEO + PROVE_KOLIBRI + PROVE_NEMOTRON + PROVE_NEMOTRON_SUPER + PROVE_FLASH_LOCAL + PROVE_ORNITH_122B + PROVE_FLASH_UNSLOTH + PROVE_IMAGE_H3 + PROVE_TRANSCRIBE + PROVE_LFM25 + PROVE_LFM3 + PROVE_INKLING + PROVE_QWEN4_35B + PROVE_QWEN4_35B_FP8 + PROVE_CYBER_FROST_35B + PROVE_DEEPSEEK_V41)) -gt 0 ]; then
       step "Proving the new lanes serve: the ${LANE/27b/27B} lane stops meanwhile, then comes back"
       : > "$CONFIG_DIR/install-starts"
       sudo systemctl stop "$UNIT_NAME"
@@ -5956,6 +6104,21 @@ except Exception as e:
       fi
       if [ "$PROVE_CYBER_FROST_35B" -eq 1 ]; then
         if "$REPO_DIR/lanes/install-cyber-frost-35b.sh"; then CYBER_FROST_35B_STATE=proved; else CYBER_FROST_35B_STATE=unproved; fi
+      fi
+      if [ "$PROVE_DEEPSEEK_V41" -eq 1 ]; then
+        # It takes the box alone: the lanes beside every other lane that run now stop for its proof, which refuses to run
+        # beside them, and start again after it, as its Load from the cockpit stops them first (found in review,
+        # 2026-12-17: left running, they left it unproved, and ./install.sh --with-deepseek-v41 run again did the same)
+        DSV_HELD=""
+        # each one held before its stop: a run cut short during it (systemd finishes the stop) starts it again all the
+        # same (found in review, 2026-12-17)
+        for u in qwen38-embed.service qwen38-clipstral.service qwen38-ocr.service qwen38-speech.service; do
+          if systemctl is-active --quiet "$u" 2>/dev/null; then DSV_HELD="$DSV_HELD $u"; sudo systemctl stop "$u" || true; fi
+        done
+        [ -z "$DSV_HELD" ] \
+          || echo "stopped for the DeepSeek V4.1 Flash 1214 lane's proof, which takes the box alone:$DSV_HELD"
+        if "$REPO_DIR/lanes/install-deepseek-v41.sh"; then DEEPSEEK_V41_STATE=proved; else DEEPSEEK_V41_STATE=unproved; fi
+        start_held
       fi
       step "The ${LANE/27b/27B} lane again"
       prove_text_lane "$UNIT_NAME" "$SMOKE_MODEL" \
@@ -6091,6 +6254,7 @@ except Exception as e:
     lane_line "Qwen4 35B  " "$QWEN4_35B_STATE" qwen4-35b "$QWEN4_35B_POINT_CHOICE" "$QWEN4_35B_SIZE" "$QWEN4_35B_UNIT_PATH"
     lane_line "Qwen4 FP8  " "$QWEN4_35B_FP8_STATE" qwen4-35b-fp8 qwen4-35b-fp8 "69 GB" "$QWEN4_35B_FP8_UNIT_PATH"
     lane_line "Cyber-Frost" "$CYBER_FROST_35B_STATE" cyber-frost-35b cyber-frost-35b "70 GB" "$CYBER_FROST_35B_UNIT_PATH"
+    lane_line "DeepSeek   " "$DEEPSEEK_V41_STATE" deepseek-v41 deepseek-v41 "322 GB" "$DEEPSEEK_V41_UNIT_PATH"
     lane_line "Embeddings " "$EMBEDDINGS_STATE" embeddings - "57 GB" "$EMBEDDINGS_UNIT_PATH"
     lane_line "Clipstral  " "$CLIPSTRAL_STATE" clipstral - "57 GB" "$CLIPSTRAL_UNIT_PATH"
     lane_line "OCR        " "$OCR_STATE" ocr - "56 GB" "$OCR_UNIT_PATH"

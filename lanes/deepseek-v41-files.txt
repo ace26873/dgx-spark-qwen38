@@ -1,0 +1,49 @@
+# The DeepSeek V4.1 Flash 1214 lane's files (install-deepseek-v41.sh): Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF at
+# bf762e520282a34c64be67432441b00fc9a6ed16, each by its sha256 and its size in bytes as the Hub's LFS pointers give them
+# at that revision (PATH=SHA256:SIZE, gguf-fetch.py's form), equal to the pack's own SHA256SUMS (read 2026-12-16).
+# part: the 40 byte ranges of the model, assembled in their order into one file whose pin is the line assembled;
+# vision: the vision tower; engram: DeepSeek's own two Engram shards of the 1214 checkpoint, copied as they are.
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part01-of-40=85423d0540016a5a13ec0eef892054d2e15565129ac1547426d0df7c9be2a708:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part02-of-40=82036975bb108d5aa2208646657e9896cd9c06ab6bbbbefdc0cef60dfeabc6da:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part03-of-40=d1bd4119c47c12e843a11e3d492e81b757957184b3a9ba8b538c7ebc407fc7e5:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part04-of-40=4ac574b31da609c20af03301be310bd064462667026ea13da152a147308c21c0:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part05-of-40=99169f1c712ef4cd0f92c6c49f242ae6c693779d49cfa455e371f1c110ac6bff:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part06-of-40=962b12416119a8b3c4c7a6cc4422e018ab7054d47b440cc68f92a5234bab759d:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part07-of-40=e34e467b12ae438b017e466c16c10a21eea21ffc4255466e9f9b106af37c2860:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part08-of-40=0314a9a929029466b24335e2e4deb4fdcc4e7d081cb378be14709616e02d9a20:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part09-of-40=a3ee923581922a1d73c50e626b995bc42465f425934c8f2b485a2a7748026fb7:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part10-of-40=68010f3f492b4e62e44b3991d2317db8702463a064b3539d2982c31da0881767:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part11-of-40=ee55b4fc378fbe0215aaf5e0515a910d50e350aa42716626c2b0d8e45788a61d:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part12-of-40=963fcdb7bc206c62f0bcb70c09b2a62d5bcb1c573bfb46b941e211addd1ee1e5:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part13-of-40=876f08dc9036a77b7005ba07eda30f96d2d16008491f57f322cf09cfa7913bcb:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part14-of-40=10088bd913dbe85ca28ff4b22694ac53e5619188e666f06697e0aac332f1dbdc:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part15-of-40=d77739708388ab9c75415149b04ea31a5ff9a699b85cabe396eb3c751422a489:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part16-of-40=44c163e9823796865346bd0a79d2dac075243e183ba0ae57115b18b1529eb4a6:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part17-of-40=fd6148a995627f8ff6542c39c6e74f503c01cb75869bd0be200ce32394e1f1ce:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part18-of-40=a5d5277a25036e2cb77c0807185ea5ed903115c25bac002bf73dcd54d028d53f:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part19-of-40=b96d1ff15c10053b524d619208f04e24b6494e2efde9903d662f20ee70b9e91e:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part20-of-40=856796607eacca8d488dd13b67ed5be5828cd9d53ca7683e143a868c61ab280f:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part21-of-40=cafd9c03142901595dfdb2754a5da080932e0581b4f820d158dcaef9a542087f:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part22-of-40=03ccbad1f7e2d737a9091a83e4369a38db6ef88fc61d9f7c8eb2ee259ce8f23f:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part23-of-40=1b2a61833f16c8e88b6cc6779f6b17266bd7a095b27e087632a741d8480e9795:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part24-of-40=9345e48778ae432c98091f7388e7689ff6f0634443fe698884b7cd85365b91bc:2838915986
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part25-of-40=9ee2c192d7cba49281504f8806f4c2a1ed3415b2a9daca38dd1428f4c6e5c3bf:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part26-of-40=0ba7da9e86b77309a4bd7dbe55b07ebfc873eda76177c294c0dd853cd9fe5a9a:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part27-of-40=b05b6ad18ffa56e67030ce69fcd7437972fa96bb201cf19096da729a0ee532c2:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part28-of-40=63045d1d30d70edb28f4bbfe1d43122011f3c958771d47761076f4d460b63097:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part29-of-40=937d99d8fc98ad309a28873644cea39902b02dbceb54ce99bcce73d51585a564:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part30-of-40=87929ab31ce61001b843c8026b435deb768ebd994ea24392364adc62b265decc:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part31-of-40=862a76f8c6e905c19c7ad2d10f3c19d50bb40314e05df935f0a43e68bcb0e075:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part32-of-40=a98646586d603738bb5323929fb62d8ca3d9c2947a22c1e39274a416b175f1c5:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part33-of-40=44701b2762207953fd858ef93ce100e8147f4150a300ae866523a2295473668c:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part34-of-40=4de97aca64aaf09c2d8f4a0417640a4a3c184cdb5d2740c31eb30d92dcb3ea22:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part35-of-40=634d831114890fbf43404abfe4b5e3a95e01ad066e21b6b0e9eb7eaf2db76c69:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part36-of-40=5e4367fe984f605e63b3825af052aca2b0ad65790fcd7931cb258797378d9ada:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part37-of-40=14ded4a77b1b31cd07b01bb0c5d0c4f6763c69f3426a070b431557f90c7d3122:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part38-of-40=4844d8154469d5a57e59bb835cca486e8aaf97fb0be0a1e28af32f2cd7693c20:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part39-of-40=e1a5d1d374134b8559ced1f8c64b8c4143fcc876d555175b2b556b6cca636d3c:2838915985
+part DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf.part40-of-40=6ff0844cb95bb81f9c1a171f1f0d20f2f18ceae2ff1b6f4933f7f1be2e9ed250:2838915985
+vision DeepSeek-V4.1-Flash.vision.gguf=3fa0ebadf524ff7d5d529698bb3d7fd0ccd348c0e90e6812836c5bf5d26c0a70:971066016
+engram deepseek-engram/model-00047-of-00048.safetensors=d2f2b00b1913d0c508acee1c04051c648ce9dcf4e0328702fc5f0ed4d14dc7bf:101535150936
+engram deepseek-engram/model-00048-of-00048.safetensors=56f2a0e34e77d02ced3a9a25569283b1836dd0480faeb5c26811d9fdb70e9ead:101537926640
+assembled DeepSeek-V4.1-Flash-vq8sh14-q4k-mtpnative.gguf=31d308793d7cc31f5f9ea7c65cd9c1014cd18cd065461dced917b4f87255bc82:113556639424

@@ -429,8 +429,11 @@ unit_needs(){  # $1 a unit or a launcher (a file: read more than once)
   repo="$({ grep -m1 -oE -- '(--model-path|vllm serve) [^ ]+' "$1" || true; } | head -1 | awk '{print $NF}')"
   # Kolibri's and the Nemotron lanes' units name their model as the first word of its own line, before its revision
   [ -n "$repo" ] || repo="$({ grep -m1 -oE '^[[:space:]]*[A-Za-z0-9._-]+/[A-Za-z0-9._-]+ --revision ' "$1" || true; } | awk '{print $1}')"
-  # the CPU embedding lanes' servers name their model --model-id (install-embeddings.sh), with its revision beside it
-  [ -n "$repo" ] || repo="$({ grep -m1 -oE -- '--model-id [^ ]+' "$1" || true; } | awk '{print $2}')"
+  # the CPU embedding lanes' servers name their model --model-id (install-embeddings.sh), with its revision beside it; a
+  # name without a slash is neither a repository nor a path: ds4-dfm-rs's --model-id is the name the DeepSeek lane serves
+  # under, and read as a repository its checkpoint was never there, so every update took the lane for one that lacked it
+  # and skipped the rest of its update, and a new unit of it never waited for its Load (found in review, 2026-12-17)
+  [ -n "$repo" ] || repo="$({ grep -m1 -oE -- '--model-id [^ ]*/[^ ]*' "$1" || true; } | awk '{print $2}')"
   rev="$({ grep -m1 -oE -- '--revision [^ ]+' "$1" || true; } | head -1 | cut -d' ' -f2)"
   [ -n "$rev" ] || [ -z "$repo" ] || rev="$(unit_checkpoint_rev "$1" "$repo")"
   case "$repo" in
@@ -599,7 +602,7 @@ patch_served_checkpoint(){  # 27b|flash, target, unit, hf cache, repo, revision
 # memory, or systemd for the next start of one that failed), and is-active does not see it.
 lane_serving(){
   local u
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
     case "$(systemctl show -p ActiveState --value "$u" 2>/dev/null)" in
       active|activating|reloading) echo "$u"; return 0 ;;
     esac

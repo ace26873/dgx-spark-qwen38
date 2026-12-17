@@ -94,6 +94,14 @@ TENSORFOLD_LANES = {
     "qwen4-35b-fp8": ("install-qwen4-35b-fp8.sh", "QWEN4_35B_FP8", "tokenizer-compat/chat_template.jinja"),
     "cyber-frost-35b": ("install-cyber-frost-35b.sh", "CYBER_FROST_35B_TOKENIZER", "tokenizer-compat/chat_template.jinja"),
 }
+# How each text target whose engine writes the conversation in its own code is served: no chat template and no encoder
+# file a check could run. The DeepSeek V4.1 Flash 1214 lane (beta) on ds4-dfm-rs, whose server writes DeepSeek's DSML
+# prompt itself for V4.1 ("no chat template ships": its chat_input.rs, v41_prompt, a port of DeepSeek's encoding.py) and
+# reads no chat template. Nothing is rendered here for it: the lane's proof on the box (install-deepseek-v41.sh, its
+# vlane_prove) asks the engine itself, a request that declares a tool among them. (installer, pin prefix.)
+ENGINE_LANES = {
+    "deepseek-v41": ("install-deepseek-v41.sh", "DEEPSEEK_V41"),
+}
 # switch-model.sh's targets that serve no chat template
 NOT_TEXT = {"image", "image-turbo", "video", "image-h3", "transcribe"}
 
@@ -169,10 +177,10 @@ def lane_specs(repo_dir=REPO):
                         if re.search(r"^[^#\n]*\bvlane_put_unit\b", f.read_text(), re.M))
     known = sorted({f for f, _, _ in VLLM_LANES.values()} | {f for f, _, _, _ in GGUF_LANES.values()}
                    | {f for f, _, _ in SGLANG_LANES.values()} | {f for f, _, _, _ in NATIVE_LANES.values()}
-                   | {f for f, _, _ in TENSORFOLD_LANES.values()})
+                   | {f for f, _, _ in TENSORFOLD_LANES.values()} | {f for f, _ in ENGINE_LANES.values()})
     if installers != known:
         raise SystemExit(f"the lanes with an installer of their own are {installers}, this check knows {known}: add the new "
-                         "lane to VLLM_LANES, GGUF_LANES, SGLANG_LANES, NATIVE_LANES or TENSORFOLD_LANES")
+                         "lane to VLLM_LANES, GGUF_LANES, SGLANG_LANES, NATIVE_LANES, TENSORFOLD_LANES or ENGINE_LANES")
     for name, (installer, prefix, env) in {**VLLM_LANES, **SGLANG_LANES}.items():
         text = (repo_dir / "lanes" / installer).read_text()
         if fixes_of(text, installer) != env:
@@ -186,7 +194,7 @@ def lane_specs(repo_dir=REPO):
         part = re.search(rf'^{part_var}="([^"=]+)=[0-9a-f]{{64}}:\d+"', text, re.M)
         if not part:
             raise SystemExit(f"{installer} no longer pins {part_var} the way this check reads it")
-        specs.append((name, *pin(text, prefix), {**env, "gguf": part.group(1)}))
+        specs.append((name, *pin(text, prefix), {**(env or {"published": "1"}), "gguf": part.group(1)}))
     for name, (installer, prefix, encoder, sha256) in NATIVE_LANES.items():
         text = (repo_dir / "lanes" / installer).read_text()
         # its tokenizer's code renders the conversation: a template fix would patch a file the lane does not serve
@@ -199,6 +207,12 @@ def lane_specs(repo_dir=REPO):
         if fixes_of(text, installer) is not None:
             raise SystemExit(f"{installer} patches a chat template, and {name} serves Qwen's as published")
         specs.append((name, *pin(text, prefix), {"template": path}))
+    for name, (installer, prefix) in ENGINE_LANES.items():
+        text = (repo_dir / "lanes" / installer).read_text()
+        # its engine writes the prompt: a template fix would patch a file the lane does not serve
+        if fixes_of(text, installer) is not None:
+            raise SystemExit(f"{installer} patches a chat template, and {name}'s engine writes its prompt itself")
+        specs.append((name, *pin(text, prefix), {"engine": "ds4-dfm-rs"}))
     switch = re.search(r'^case "\$CHOICE" in ([a-z0-9|-]+)\) ;;', (repo_dir / "switch-model.sh").read_text(), re.M)
     if not switch:
         raise SystemExit("switch-model.sh no longer lists its targets the way this check reads them")
@@ -326,12 +340,16 @@ def served_gguf(repo, rev, spec, tries=5, sleep=time.sleep):
     spec = dict(spec)
     part = spec.pop("gguf")
     patches = spec.pop("patches", None)
+    published = spec.pop("published", None)
     url = f"https://huggingface.co/{repo}/resolve/{rev}/{part}"
     with tempfile.TemporaryDirectory(prefix="lane-gguf-") as d:
         local = Path(d, "part.gguf")
         for attempt in range(tries):
             try:
-                with urllib.request.urlopen(url, timeout=120) as r, open(local, "wb") as f:
+                # the header is all this reads, and a first part may hold weights too: its first 64 MiB, which hold
+                # the whole header of every GGUF a lane pins (11 MB for the Unsloth one's)
+                req = urllib.request.Request(url, headers={"Range": "bytes=0-67108863"})
+                with urllib.request.urlopen(req, timeout=120) as r, open(local, "wb") as f:
                     while True:
                         chunk = r.read(1 << 20)
                         if not chunk:
@@ -347,6 +365,13 @@ def served_gguf(repo, rev, spec, tries=5, sleep=time.sleep):
                 if attempt == tries - 1:
                     raise
                 sleep(2 ** (attempt + 1))
+        if published:
+            # as the GGUF carries it, read by the reader patch-template.py --gguf reads it with
+            import importlib.util
+            loader = importlib.util.spec_from_file_location("patch_template_reader", REPO / "lanes/patch-template.py")
+            reader = importlib.util.module_from_spec(loader)
+            loader.loader.exec_module(reader)
+            return reader.gguf_template(str(local))
         out = Path(d, "served.jinja")
         argv = [sys.executable, str(REPO / "lanes/patch-template.py")] + ([f"--patches={patches}"] if patches else [])
         r = subprocess.run(argv + [f"--gguf={local}", str(out)], capture_output=True, text=True, env={**os.environ, **spec})
@@ -642,6 +667,10 @@ def main():
                 raise SystemExit("the renderer did not see the canary's refusal: this check would pass on anything")
     failed = renders = 0
     for name, repo, rev, patch in lane_specs():
+        if patch and "engine" in patch:
+            print(f"{name}: {repo}@{rev[:12]}, its prompt written by its engine ({patch['engine']}) in its own code, with no"
+                  f" template: nothing to render here")
+            continue
         if patch and "native" in patch:
             encoder = native_encoder(repo, rev, patch["native"], patch["sha256"])
             # a role the encoder does not take must be refused, or this would pass on anything (it takes developer, as a
@@ -666,7 +695,7 @@ def main():
                     else served(repo, rev, fetch(repo, rev), patch))
         if template is None:
             raise SystemExit(f"{repo}@{rev[:12]} has no {patch['template']}")
-        how = ("as published" if patch is None else f"as published, its {patch['template']}" if "template" in patch
+        how = ("as published" if patch is None or patch.get("published") else f"as published, its {patch['template']}" if "template" in patch
                else f"patched ({patch.get('patches', 'all five fixes')})")
         reads = {tools is not None: engine_reads(name, pick(template, tools), env) for tools in (None, TOOLS)}
         engine = reads[False][0]

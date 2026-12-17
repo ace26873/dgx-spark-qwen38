@@ -54,7 +54,7 @@ import shlex
 import sys
 
 OURS = ("qwen38", "flashnext", "kolibri", "nemotron", "nemotron-super", "flash-local", "ornith-122b", "flash-unsloth",
-        "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b")
+        "lfm25", "lfm3", "inkling", "qwen4-35b", "qwen4-35b-fp8", "cyber-frost-35b", "deepseek-v41")
 RESIZE = {"maxWidth": 1568, "maxHeight": 1568, "maxBytes": 524288, "jpegQuality": 75}
 
 
@@ -186,7 +186,13 @@ EFFORT_FIELD = {"kolibri": ({"off": "none", "minimal": "low", "xhigh": "high"}, 
                 # none, which TensorFold reads as the reasoning off, and its other levels as they are, which the proxy
                 # maps onto the template's (keepalive-proxy.py, qwen4_effort); they start at high
                 "qwen4-35b-fp8": ({"off": "none"}, "high"),
-                "cyber-frost-35b": ({"off": "none"}, "high")}
+                "cyber-frost-35b": ({"off": "none"}, "high"),
+                # ds4-dfm-rs, the DeepSeek V4.1 Flash 1214 lane's engine, reads reasoning_effort at the top of a request
+                # by every name pi sends (its route/mod.rs: minimal, low and medium its low mode, 50 in the model's
+                # prompt, high and xhigh its high mode, 75, max 100, none and off no reasoning), and V4.1 reasons
+                # only when asked (the engine's defaults, its ds4-server-rs.rs): pi sends its levels as they are, its
+                # off as none, the model's own name for it, and starts at high
+                "deepseek-v41": ({"off": "none"}, "high")}
 # The lanes whose template reasons on every request and reads no level and no switch: the one level a client may show
 # is the one the model holds, and no field is sent, since the template reads none. The Liquid AI LFM2.5 24B-A2B lane's
 # chat_template.jinja (at the pinned revision, read 2026-11-16) ends every generation prompt with "<think>", and the

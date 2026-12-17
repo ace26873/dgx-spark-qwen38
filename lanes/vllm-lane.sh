@@ -358,7 +358,14 @@ vlane_fetch(){  # $1 the repo, $2 the revision, $3 optional: pin or fill, passed
 # comes back: "the qwen3_coder parser is"), VLANE_BOOT (its boot on the reference box, said while it
 # loads), VLANE_WAIT_MIN (how long it is given, in minutes), and VLANE_REPLY_TOKENS when the first reply needs more
 # than 64 tokens (a lane whose template reasons before every answer and has no switch to turn it off: the Liquid AI
-# LFM2.5 24B-A2B lane's).
+# LFM2.5 24B-A2B lane's). A lane proved with its reasoning on (the DeepSeek V4.1 Flash 1214 lane's, which reasons before
+# it calls a tool, in the call's budget) sets VLANE_TOOL_TOKENS, the tool call's budget past its 2,048, and VLANE_ASK_S,
+# the seconds each request is given past its 300: 8,192 tokens at its 32 a second take 260 s (ds4-dfm-rs, the GPU clock
+# capped at 2,000 MHz, 2026-12-17). VLANE_TOP adds fields at the top of both requests, after
+# their chat_template_kwargs: the DeepSeek lane's engine, ds4-dfm-rs, reads the reasoning effort there alone, and V4.1
+# reasons only when asked. VLANE_READY_PATH is the route that answers once the engine serves, /health by default:
+# ds4-dfm-rs's server (the DeepSeek lane's) has none, and opens its port only once its model is loaded, so its
+# /v1/models answering says it serves.
 vlane_prove(){
   local u r0 ready=0 i code journal_copy
   # The proof restarts a lane serving older files than the service step put in place (LANE_FILES):
@@ -367,7 +374,7 @@ vlane_prove(){
   { [ -n "${LANE_FILES+x}" ] && [ "${#LANE_FILES[@]}" -gt 0 ]; } \
     || die "the proof runs before the service step (repo bug: please open an issue)"
   VLANE_WAS=""
-  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service; do
+  for u in qwen38-sglang.service qwen38-flash.service qwen38-image.service qwen38-video.service qwen38-kolibri.service qwen38-nemotron.service qwen38-nemotron-super.service qwen38-flash-local.service qwen38-ornith-122b.service qwen38-flash-unsloth.service qwen38-image-h3.service qwen38-transcribe.service qwen38-lfm25.service qwen38-lfm3.service qwen38-inkling.service qwen38-qwen4-35b.service qwen38-qwen4-35b-fp8.service qwen38-cyber-frost-35b.service qwen38-deepseek-v41.service; do
     [ "$u" = "$UNIT" ] && continue
     systemctl is-active --quiet "$u" 2>/dev/null && VLANE_WAS="$u"
   done
@@ -391,7 +398,7 @@ vlane_prove(){
   # in review, 2026-10-14)
   r0="$(systemctl show -p NRestarts --value "$UNIT" 2>/dev/null | tr -dc '0-9')"
   for i in $(seq 1 $((VLANE_WAIT_MIN * 60 / 8))); do
-    curl -fsS -m 3 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && { ready=1; break; }
+    curl -fsS -m 3 "http://127.0.0.1:$PORT${VLANE_READY_PATH:-/health}" >/dev/null 2>&1 && { ready=1; break; }
     if [ "$(systemctl is-active "$UNIT" || true)" = failed ] \
        || [ "$(systemctl show -p NRestarts --value "$UNIT" 2>/dev/null | tr -dc '0-9')" -gt "${r0:-0}" ]; then
       { sudo journalctl -u "$UNIT" --since "$SINCE" --no-pager || true; } | tail -40
@@ -402,10 +409,10 @@ vlane_prove(){
   done
   # a journal that cannot be read (sudo without a ticket) must not end this before the reason:
   # under pipefail it did, with only sudo's own line printed (found in review, 2026-10-14)
-  [ "$ready" -eq 1 ] || { { sudo journalctl -u "$UNIT" --since "$SINCE" --no-pager || true; } | tail -40; die "the lane did not answer /health within $VLANE_WAIT_MIN min. The journal above says why."; }
+  [ "$ready" -eq 1 ] || { { sudo journalctl -u "$UNIT" --since "$SINCE" --no-pager || true; } | tail -40; die "the lane did not answer ${VLANE_READY_PATH:-/health} within $VLANE_WAIT_MIN min. The journal above says why."; }
   echo "up after ~$(( (i - 1) * 8 )) s"
   OUT="$(mktemp)"
-  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"Reply with exactly: READY"}],"max_tokens":'"${VLANE_REPLY_TOKENS:-64}"',"chat_template_kwargs":'"$VLANE_KWARGS"'}')"
+  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"Reply with exactly: READY"}],"max_tokens":'"${VLANE_REPLY_TOKENS:-64}"',"chat_template_kwargs":'"$VLANE_KWARGS""${VLANE_TOP:-}"'}')"
   [ "$code" = 200 ] || { echo "HTTP ${code:-000}: $(head -c 300 "$OUT")"; die "the lane came up and its first generation failed (HTTP ${code:-000})."; }
   python3 - "$OUT" <<'PY' || die "the lane answered 200 without the expected reply."
 import json, sys
@@ -415,7 +422,7 @@ if "READY" not in text:
     raise SystemExit(f"reply: {text[:200]!r}")
 print(f"   reply: {text[:40]!r}")
 PY
-  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"What is the weather in Berlin? Use celsius."}],"max_tokens":2048,"chat_template_kwargs":'"$VLANE_KWARGS"',"tools":[{"type":"function","function":{"name":"get_weather","description":"Get the current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"},"unit":{"type":"string","enum":["celsius","fahrenheit"]}},"required":["city"]}}}]}')"
+  code="$(vlane_ask '{"model":"'"$VLANE_SERVED"'","messages":[{"role":"user","content":"What is the weather in Berlin? Use celsius."}],"max_tokens":'"${VLANE_TOOL_TOKENS:-2048}"',"chat_template_kwargs":'"$VLANE_KWARGS""${VLANE_TOP:-}"',"tools":[{"type":"function","function":{"name":"get_weather","description":"Get the current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"},"unit":{"type":"string","enum":["celsius","fahrenheit"]}},"required":["city"]}}}]}')"
   [ "$code" = 200 ] || { echo "HTTP ${code:-000}: $(head -c 300 "$OUT")"; die "the tool-call request failed (HTTP ${code:-000})."; }
   python3 - "$OUT" <<'PY' || die "the lane did not return a parsed tool call ($VLANE_PARSERS not in effect?)."
 import json, sys
@@ -450,6 +457,6 @@ vlane_restore_lane(){
   rm -f "${RENDER:-}" "${OUT:-}"
 }
 vlane_ask(){  # $1: the request's body; the reply lands in $OUT, the HTTP code is printed
-  curl -sS -o "$OUT" -w '%{http_code}' -m 300 "http://127.0.0.1:$PORT/v1/chat/completions" \
+  curl -sS -o "$OUT" -w '%{http_code}' -m "${VLANE_ASK_S:-300}" "http://127.0.0.1:$PORT/v1/chat/completions" \
     -H @<(printf 'Authorization: Bearer %s\n' "$KEY") -H 'Content-Type: application/json' -d "$1" || true
 }

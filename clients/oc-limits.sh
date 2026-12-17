@@ -389,6 +389,23 @@ case "$CHOICE" in
     #     368,000 + 25,000 + 131,072 = 524,072  <=  524,288
     CTX=368000; OUT=131072; LABEL="local, 524K"
     ;;
+  deepseek-v41)
+    # The DeepSeek V4.1 Flash 1214 lane (beta) is served by ds4-dfm-rs, one request at a time over the window in the
+    # model's header, 524,288 tokens, which its installer writes there in place of the pack's 1,048,576 (the server
+    # refuses --ctx), and it bounds a request's answer to the room the prompt leaves, never refusing one for its
+    # max_tokens. Its clients get that window: past it the engine's memory admission refuses a conversation's next turn
+    # on a 128 GB box (oc-deepseek-v41.py, WINDOW, which says why; measured 2026-12-16). The pair by the Liquid AI LFM3
+    # lane's two rules (the worst agent step, and oc-fit-limits.py's margin), the answer 64,000 tokens: the model reasons
+    # before it answers, in the answer's budget, and 64,000 leaves opencode 2's compaction point where the window puts it
+    # (v2_input's cap: up to about 73,000).
+    #     435,000 - 20,000 + 43,863 + 64,000 = 522,863  <=  524,288
+    #     435,000 + 25,000 + 64,000 = 524,000  <=  524,288
+    # --from (a unit) changes nothing: the window is the lane's, not its unit's.
+    case "${SELECTOR:-512k}" in
+      512k) CTX=435000; OUT=64000; LABEL="local, 524K" ;;
+      *) printf 'oc-limits: unknown window "%s" for deepseek-v41 (its clients get 512k)\n' "$SELECTOR" >&2; exit 2 ;;
+    esac
+    ;;
   *) printf 'oc-limits: unknown target "%s"\n' "$CHOICE" >&2; exit 2 ;;
 esac
 

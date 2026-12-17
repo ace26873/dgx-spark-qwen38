@@ -93,6 +93,14 @@ prompt tokens it computed and the seconds its prompt passes took (its load ledge
 prefill_busy_seconds_total), its decode rounds and the draft tokens they kept, read with vLLM's formula, and the clients
 that left before their answer; the requests it runs and holds. Its requests_total counts HTTP replies of every route, not
 generations: no request is counted.
+ds4-dfm-rs (the DeepSeek V4.1 Flash 1214 lane) serves its counters as `ds4_`, with no key (it has none), each counted
+when a request ends (its serve.rs record_generation and metrics.rs): the requests by how they ended (completed, failed,
+canceled when their client left), the prompt tokens it computed and those its KV gave back (`ds4_tokens_prefilled_total`
+by kind), the tokens it decoded and its decode steps, whose ratio is what a step netted, as SGLang's accept length; and
+the requests queued behind the one it runs (its requests_inflight holds that one and them, so the one it runs has no
+gauge of its own, and the window no peak of it). Its speed gauges (decode_tok_s, prefill_tok_s, tok_per_step) are not
+read: its server's source sets none of them, only its tests do, and they print 0. So no prefill or decode speed, no first
+token and no queueing time: the window leaves them unsaid.
 """
 from __future__ import annotations
 
@@ -104,17 +112,19 @@ NAMES = {
     # (the SGLang name, the vLLM name): the same keys, read off either text engine's
     # /metrics; a filter belongs to the name it filters, and a key's pair list simply
     # has no entry where an engine publishes no such metric
-    "requests": (("sglang:num_requests_total", None), ("vllm:request_success_total", None)),
+    "requests": (("sglang:num_requests_total", None), ("vllm:request_success_total", None),
+                 ("ds4_requests_total", 'outcome="completed"')),
     # llama.cpp counts the prompt tokens it computed apart from the cached ones: the two make the prompt
     "prompt": (("sglang:prompt_tokens_total", None), ("vllm:prompt_tokens_total", None),
                ("llamacpp:prompt_tokens_total", None), ("llamacpp:prompt_tokens_cached_total", None),
-               # TensorFold counts every prompt token in one, the cached ones among them
-               ("tensorfold:prompt_tokens_total", None)),
+               # TensorFold counts every prompt token in one, the cached ones among them, ds4-dfm-rs in its two kinds
+               ("tensorfold:prompt_tokens_total", None), ("ds4_tokens_prefilled_total", None)),
     "cached": (("sglang:cached_tokens_total", None), ("vllm:prompt_tokens_cached_total", None),
-               ("llamacpp:prompt_tokens_cached_total", None), ("tensorfold:prompt_tokens_cached_total", None)),
+               ("llamacpp:prompt_tokens_cached_total", None), ("tensorfold:prompt_tokens_cached_total", None),
+               ("ds4_tokens_prefilled_total", 'kind="cached"')),
     "generated": (("sglang:generation_tokens_total", None),
                   ("vllm:generation_tokens_total", None), ("llamacpp:tokens_predicted_total", None),
-                  ("tensorfold:generation_tokens_total", None)),
+                  ("tensorfold:generation_tokens_total", None), ("ds4_tokens_decoded_total", None)),
     "ttft_sum": (("sglang:time_to_first_token_seconds_sum", None),
                  ("vllm:time_to_first_token_seconds_sum", None), ("tensorfold:time_to_first_token_seconds_sum", None)),
     "ttft_count": (("sglang:time_to_first_token_seconds_count", None),
@@ -132,8 +142,9 @@ NAMES = {
     # 6.22 tokens a step where vLLM's counters say 2.99 (found in review, 2026-10-20)
     "ver": (("sglang:spec_verify_calls_total", None),
             ("vllm:spec_decode_num_drafts_total", None), ("llamacpp:spec_decode_num_drafts_total", None),
-            # TensorFold's decode rounds, each the check of one draft
-            ("tensorfold:decode_rounds_total", None)),
+            # TensorFold's decode rounds, each the check of one draft; ds4-dfm-rs's decode steps, each of which gives one
+            # token and the predicted ones it kept, its generated tokens over them its accept length as SGLang's
+            ("tensorfold:decode_rounds_total", None), ("ds4_decode_steps_total", None)),
     # vLLM's drafted tokens it kept, llama.cpp's and TensorFold's; SGLang's accept length needs none (generated over its
     # verify calls)
     "acc": (("vllm:spec_decode_num_accepted_tokens_total", None), ("llamacpp:spec_decode_num_accepted_tokens_total", None),
@@ -165,14 +176,15 @@ NAMES = {
     "idle": (("sglang:scheduler_idle_seconds_total", None),),   # vLLM publishes no idle clock
     # vLLM counts no client that left (see above): no name of its own here, and the window says
     # so instead of a zero (found in review, 2026-10-20)
-    "aborted": (("sglang:num_aborted_requests_total", None), ("tensorfold:client_disconnections_total", None)),
+    "aborted": (("sglang:num_aborted_requests_total", None), ("tensorfold:client_disconnections_total", None),
+                ("ds4_requests_total", 'outcome="canceled"')),
 }
 # instantaneous levels, not counters: no delta, the window's own peaks of them
 GAUGES = {
     "running": (("sglang:num_running_reqs", None), ("vllm:num_requests_running", None),
                 ("llamacpp:requests_processing", None), ("tensorfold:requests_running", None)),
     "queued": (("sglang:num_queue_reqs", None), ("vllm:num_requests_waiting", None), ("llamacpp:requests_deferred", None),
-               ("tensorfold:requests_waiting", None)),
+               ("tensorfold:requests_waiting", None), ("ds4_queue_depth", None)),
     "pool": (("sglang:full_token_usage", None), ("vllm:kv_cache_usage_perc", None)),
 }
 # each label set is one scheduler: within a DP group the ranks are state-synchronous and
@@ -197,6 +209,7 @@ _IDLE_LINE = re.compile(
 _VLLM_LINE = re.compile(r"(?m)^vllm:")
 _LLAMACPP_LINE = re.compile(r"(?m)^llamacpp:")
 _TENSORFOLD_LINE = re.compile(r"(?m)^tensorfold:")
+_DS4_LINE = re.compile(r"(?m)^ds4_")
 _SAMPLE = re.compile(r'^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{[^\n]*\})?[ \t]+(\S+)(?:[ \t]+\S+)?$')
 
 
@@ -228,7 +241,7 @@ def _read(text: str, spec_by_name, keys, max_keys=()):
     out = dict.fromkeys(keys, None)
     engine_page = False
     for line in text.splitlines():
-        if "sglang:" in line or "vllm:" in line or "llamacpp:" in line or "tensorfold:" in line:
+        if "sglang:" in line or "vllm:" in line or "llamacpp:" in line or "tensorfold:" in line or line.startswith("ds4_"):
             engine_page = True
         if not line or line.startswith("#"):
             continue
@@ -268,7 +281,8 @@ def parse(text: str) -> dict | None:
         out["idle_seen"] = _idle_seen(text)
         # whose page: a vLLM engine counts no client that left, which a zero would hide, and llama.cpp counts no request
         out["engine"] = ("vllm" if _VLLM_LINE.search(text) else "llamacpp" if _LLAMACPP_LINE.search(text)
-                         else "tensorfold" if _TENSORFOLD_LINE.search(text) else "sglang")
+                         else "tensorfold" if _TENSORFOLD_LINE.search(text) else "ds4" if _DS4_LINE.search(text)
+                         else "sglang")
     return out
 
 

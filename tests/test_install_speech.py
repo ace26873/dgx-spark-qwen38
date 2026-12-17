@@ -173,6 +173,7 @@ class TheRenders(unittest.TestCase):
         self.assertIn("MemoryMax=5G\n", unit)
         self.assertIn("PrivateTmp=yes\n", unit)                # uploads and espeak copies go with it
         self.assertNotRegex(unit, r"(?m)^Conflicts=")   # it runs beside any lane
+        self.assertIn("RestartPreventExitStatus=78\n", unit)  # but its launcher's refusal (below), which a restart repeats
         self.assertIn("ExecStart=/bin/bash /home/u/.config/qwen38/launch-speech.sh\n", unit)
 
     def test_the_launcher_hides_the_gpu_and_splits_the_cores(self):
@@ -187,6 +188,28 @@ class TheRenders(unittest.TestCase):
         self.assertIn("--no-webui", launch)
         self.assertIn("--cache-ram 0", launch)                          # no prompt cache of up to 8 GiB
         self.assertIn('wait -n "$ASR" "$FRONT"', launch)
+
+    def test_the_launcher_refuses_to_start_beside_the_deepseek_lane(self):
+        """The DeepSeek V4.1 Flash 1214 lane takes the box alone (about 4 GiB left at its lowest, 2026-12-17): the lanes beside
+        every lane refuse to start beside it or while it is the boot lane, and this one started there (found in review,
+        2026-12-17). Its exit 78 is one its unit does not restart."""
+        launch = self.render("qwen38-speech-launch.sh.template")
+        head = launch[:launch.index("export CUDA_VISIBLE_DEVICES=")]
+        for active, enabled, refused in ((True, False, True), (False, True, True), (True, True, True), (False, False, False)):
+            with self.subTest(active=active, enabled=enabled):
+                stub = ('systemctl(){ case "$2 $3" in '
+                        f'"is-active qwen38-deepseek-v41.service") return {0 if active else 3} ;; '
+                        f'"is-enabled qwen38-deepseek-v41.service") return {0 if enabled else 1} ;; esac; return 1; }}\n'
+                        'sleep(){ :; }\n')
+                code, out, err = bash(stub + head + "echo PASSED\n")
+                if refused:
+                    self.assertEqual((code, out), (78, ""), err)
+                    self.assertIn("preflight: qwen38-speech.service lacks room: qwen38-deepseek-v41.service takes the box alone, "
+                                  "about 4 GiB left at its lowest: load another lane, then start this one again", err)
+                else:
+                    self.assertEqual((code, out.strip()), (0, "PASSED"), err)
+        # before either engine starts
+        self.assertLess(launch.index("exit 78"), launch.index("taskset"))
 
     def test_an_update_reads_the_routes_port_and_bind_back_not_the_recognizers(self):
         launch = self.render("qwen38-speech-launch.sh.template").replace("--host 127.0.0.1 --port 31000",
@@ -228,12 +251,51 @@ class TheGuards(unittest.TestCase):
         self.assertLess(SCRIPT.index('rm -rf "$LLAMA_DIR/build/tools/ui"'), SCRIPT.index('cmake -S "$LLAMA_DIR"'))
 
     def test_it_is_not_started_at_boot_unless_asked(self):
-        self.assertIn('if [ "${SPEECH_BOOT:-0}" = "1" ]; then sudo systemctl enable', SCRIPT)
+        self.assertIn('if [ "${SPEECH_BOOT:-0}" = "1" ]; then\n  sudo systemctl enable --now "$UNIT"', SCRIPT)
         self.assertEqual(len(re.findall(r"systemctl enable", SCRIPT)), 1)
 
     def test_the_proof_leaves_the_lane_as_it_found_it(self):
         self.assertIn('if [ "$KEEP" -eq 0 ]; then sudo systemctl stop "$UNIT"', SCRIPT)
         self.assertIn('"<asr_text>" not in heard', SCRIPT)
+
+    def test_its_round_trip_is_refused_at_once_beside_the_deepseek_lane(self):
+        """Its launcher refuses to start beside the DeepSeek lane or while it is the boot lane: the round trip waited 3 min
+        for /health there (found in review, 2026-12-17). It stops at once, before it starts the unit, and says why."""
+        i = SCRIPT.index('if [ "$SMOKE" -eq 0 ]; then step "Done (round trip skipped)"; exit 0; fi')
+        block = SCRIPT[i:SCRIPT.index('step "6/6 Proving it serves', i)]
+        for active, enabled, refused in ((True, False, True), (False, True, True), (False, False, False)):
+            with self.subTest(active=active, enabled=enabled):
+                env = ("SMOKE=1\nstep(){ :; }\ndie(){ echo \"DIE: $*\" >&2; exit 1; }\n"
+                       'systemctl(){ case "$2 $3" in '
+                       f'"is-active qwen38-deepseek-v41.service") return {0 if active else 3} ;; '
+                       f'"is-enabled qwen38-deepseek-v41.service") return {0 if enabled else 1} ;; esac; return 1; }}\n')
+                code, out, err = bash(env + block + "echo PROOF-STARTS\n")
+                if refused:
+                    self.assertEqual((code, out), (1, ""), err)
+                    self.assertIn("DIE: the round trip is not run: qwen38-deepseek-v41.service takes the box alone", err)
+                else:
+                    self.assertEqual((code, out.strip()), (0, "PROOF-STARTS"), err)
+
+    def test_asked_to_start_with_the_box_beside_the_deepseek_lane_it_says_it_does_not_run(self):
+        """SPEECH_BOOT=1 beside the DeepSeek V4.1 Flash 1214 lane, serving or the boot lane: its launcher refuses to start
+        (exit 78) a second after systemd started it, and the installer said "enabled at boot and running" (found in
+        review, 2026-12-17)."""
+        i = SCRIPT.index("# Asked to run with the box: from now on, not only from the next boot.")
+        block = SCRIPT[i:SCRIPT.index('if [ "$SMOKE" -eq 0 ]; then step "Done (round trip skipped)"; exit 0; fi', i)]
+        for active, enabled, alone in ((True, False, True), (False, True, True), (False, False, False)):
+            with self.subTest(active=active, enabled=enabled):
+                env = ('SPEECH_BOOT=1; UNIT=qwen38-speech.service\nsudo(){ :; }\n'
+                       'systemctl(){ case "$2 $3" in '
+                       f'"is-active qwen38-deepseek-v41.service") return {0 if active else 3} ;; '
+                       f'"is-enabled qwen38-deepseek-v41.service") return {0 if enabled else 1} ;; esac; return 1; }}\n')
+                code, out, err = bash(env + block)
+                self.assertEqual(code, 0, err)
+                if alone:
+                    self.assertEqual(out.strip(), "enabled at boot, not running: the DeepSeek V4.1 Flash 1214 lane takes the "
+                                                  "box alone, and this lane does not start beside it, nor while it is the "
+                                                  "boot lane (SPEECH_BOOT=1)")
+                else:
+                    self.assertEqual(out.strip(), "enabled at boot and running (SPEECH_BOOT=1)")
 
     def uninstall(self, with_models):
         """The --uninstall branch as written, against a lane folder of the test's own, with

@@ -78,11 +78,13 @@ class EveryFetch(unittest.TestCase):
                         bad.append(f"{name}: {line.strip()[:120]}")
         self.assertEqual(bad, [], "a docker run that passes its own --user writes the cache as a subordinate id "
                                   "under rootless Docker")
+        # and the DeepSeek V4.1 Flash 1214 lane's installer, which renders its unit the same way (v1.69.0)
         renderers = [n for n in files if not n.endswith(".template") and "__CKPT_USER__" in (REPO / where(n)).read_text()]
-        self.assertEqual(renderers, ["lanes/tensorfold-lane.sh"])
-        lib = (REPO / "lanes/tensorfold-lane.sh").read_text()
-        self.assertIn('run_as="$(ckpt_fetch_user)"', lib)
-        self.assertIn('-e "s|__CKPT_USER__|$run_as|g"', lib)
+        self.assertEqual(renderers, ["lanes/install-deepseek-v41.sh", "lanes/tensorfold-lane.sh"])
+        for name in renderers:
+            lib = (REPO / name).read_text()
+            self.assertIn('run_as="$(ckpt_fetch_user)"', lib, name)
+            self.assertIn('-e "s|__CKPT_USER__|$run_as|g"', lib, name)
 
     def test_the_twelve_fetches_are_there(self):
         for name, n in self.SITES.items():

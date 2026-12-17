@@ -16,8 +16,10 @@ TEXT = (REPO / "switch-model.sh").read_text()
 
 
 def block(first):
+    """The lines from `first` to the fi at its own indent."""
     start = TEXT.index(first)
-    return TEXT[start:TEXT.index("\n  fi\n", start) + 6]
+    indent = first[:len(first) - len(first.lstrip())]
+    return TEXT[start:TEXT.index(f"\n{indent}fi\n", start) + len(indent) + 4]
 
 
 UNIT_27B = block('  if cmp -s "$STAGE_UNIT" "$TARGET_UNIT"; then')
@@ -93,6 +95,10 @@ LANE_BLOCKS = {
     "lfm3": ('  if ! cmp -s "$LFM3_STAGE" "$LFM3_UNIT"; then',
              {"LFM3_STAGE": "staged", "LFM3_UNIT": "installed",
               "LFM3_UNIT_NAME": "qwen38-lfm3.service"}),
+    # the DeepSeek V4.1 Flash 1214 lane's switch (v1.69.0, its else branch found missing in review, 2026-12-17)
+    "deepseek-v41": ('    if ! cmp -s "$DSV_STAGE" "$DEEPSEEK_V41_UNIT"; then',
+                     {"DSV_STAGE": "staged", "DEEPSEEK_V41_UNIT": "installed",
+                      "DEEPSEEK_V41_UNIT_NAME": "qwen38-deepseek-v41.service"}),
 }
 
 

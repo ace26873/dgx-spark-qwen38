@@ -756,6 +756,77 @@ class LlamaCppBootLog(unittest.TestCase):
         self.assertNotIn("qwen38-flash-unsloth.service", lc.TEXT_UNITS)
 
 
+class TensorFoldBootLog(unittest.TestCase):
+    """A TensorFold lane's container log, the Qwen4 35B-A3B FP8 lane's start in the study of 2026-12-07 on the reference
+    box, as its cockpit's test reads it: every line of its load says "info: flashnext:", the draft's too, and its stage
+    only moves on. Read here as the mutation score reads this module (its cockpit's own test is not in that suite: 9 of
+    its mutants survived)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lines = (HERE.parent / "fixtures" / "tensorfold-boot.log").read_text().splitlines()
+
+    def upto(self, needle):
+        return lc.parse_tensorfold_boot_log(self.lines[:next(i for i, ln in enumerate(self.lines) if needle in ln) + 1])
+
+    def test_each_line_it_writes_opens_its_stage(self):
+        for needle, stage, detail in (("TF_FLASHNEXT_FUSED_SPLIT", "init", "starting TensorFold"),
+                                      ("loaded layer 1/40", "loading-weights", "the checkpoint's layers"),
+                                      ("DFlash2 drafter", "loading-draft", "the DFlash2 draft"),
+                                      ("KV page groups", "allocating-kv", "the KV cache's pages"),
+                                      ("streams at once", "allocating-kv", "the KV cache of its windows")):
+            with self.subTest(line=needle):
+                b = self.upto(needle)
+                self.assertEqual((b["stage"], b["detail"], b["fired_up"]), (stage, detail, False))
+                self.assertEqual(b["done"], list(lc.TENSORFOLD_STAGES[:lc.TENSORFOLD_STAGES.index(stage)]))
+
+    def test_it_is_fired_up_once_it_serves(self):
+        b = lc.parse_tensorfold_boot_log(self.lines)
+        self.assertEqual((b["stage"], b["detail"], b["fired_up"], b["done"]),
+                         ("warming-up", "ready", True, list(lc.TENSORFOLD_STAGES)))
+
+    def test_an_empty_log_is_not_a_boot(self):
+        b = lc.parse_tensorfold_boot_log([])
+        self.assertEqual((b["stage"], b["fired_up"], b["done"], b["detail"]), (None, False, [], ""))
+
+
+class DeepSeekBootLog(unittest.TestCase):
+    """The DeepSeek V4.1 Flash 1214 lane's container log on ds4-dfm-rs, its start on the reference box (its unit's journal,
+    2026-12-17): the GiB of its weights read so far, its stage only moving on, fired up once it listens. Read here as the
+    mutation score reads this module (its cockpit's own test is not in that suite: 11 of its mutants survived)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.lines = (HERE.parent / "fixtures" / "ds4-boot.log").read_text().splitlines()
+
+    def upto(self, needle):
+        return lc.parse_ds4_boot_log(self.lines[:next(i for i, ln in enumerate(self.lines) if needle in ln) + 1])
+
+    def test_each_line_it_writes_opens_its_stage(self):
+        for needle, stage, detail in (("request defaults", "init", "starting ds4-dfm-rs"),
+                                      ("CUDA backend initialized on", "init", "starting ds4-dfm-rs"),
+                                      ("into device cache", "loading-weights", "the model's weights"),
+                                      ("8.50 GiB cached", "loading-weights", "the model's weights, 8.50 GiB read"),
+                                      ("104.33 GiB cached", "loading-weights", "the model's weights, 104.33 GiB read"),
+                                      ("cache prepared", "warming-up", "opening its Engram on the disk and its API"),
+                                      ("graph diagnostics", "warming-up", "opening its Engram on the disk and its API")):
+            with self.subTest(line=needle):
+                b = self.upto(needle)
+                self.assertEqual((b["stage"], b["detail"], b["fired_up"]), (stage, detail, False))
+                self.assertEqual(b["done"], list(lc.DS4_STAGES[:lc.DS4_STAGES.index(stage)]))
+
+    def test_it_is_fired_up_once_it_listens_and_what_follows_is_no_new_start(self):
+        for lines in (self.lines, self.lines + self.lines[:40]):
+            b = lc.parse_ds4_boot_log(lines)
+            self.assertEqual((b["stage"], b["detail"], b["fired_up"], b["done"]),
+                             ("warming-up", "ready", True, list(lc.DS4_STAGES)))
+
+    def test_an_empty_log_or_one_that_names_no_stage_is_not_a_boot(self):
+        for lines in ([], self.lines[1:5]):
+            b = lc.parse_ds4_boot_log(lines)
+            self.assertEqual((b["stage"], b["fired_up"], b["done"], b["detail"]), (None, False, [], ""))
+
+
 class KolibriLane(unittest.TestCase):
     K = "qwen38-kolibri.service"
 
@@ -927,6 +998,10 @@ class FeedOutcomes(unittest.TestCase):
         "ok get": "ok",
         "ok non-sse": "ok",
         "ok non-sse CORRUPTED": "ok",
+        # v6.73: a count on the DeepSeek lane, whose engine has no count route, answered by the proxy; or its body
+        # unreadable as one
+        "ok non-sse, count estimated here": "ok",
+        "400 count unreadable": "fail",
         "CLIENT GONE on write": "gone",
         "CLIENT TOO SLOW": "fail",           # v1.44.0: its client read nothing while 32 MiB waited
         "CLIENT GONE during keepalive": "gone",

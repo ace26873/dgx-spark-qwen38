@@ -452,6 +452,28 @@ class ItsLoadStopsNothing(unittest.TestCase):
         self.assertFalse([s for s in self.warned("nemotron-super", 112, {"qwen38-nemotron-super.service": ["stopped", "nemotron-super"],
                                                                          "qwen38-clipstral.service": "stopped"})["steps"] if "clipstral" in s])
 
+    def test_the_deepseek_lanes_load_stops_the_speech_lane_first(self):
+        """The speech lane is no lane of the units collector: the DeepSeek lane's Load stopped the lanes beside every lane and
+        left it running beside, with its host memory (found in review, 2026-12-17). Its launcher refuses that lane too."""
+        r = pagejs.run(self, HELPERS + r"""
+        const ds = 'qwen38-deepseek-v41.service', seen = {};
+        const units = JSON.parse(JSON.stringify(UNITS.units));
+        units[ds] = {active: 'inactive', enabled: 'disabled'};
+        for (const [name, active, target] of [['running', 'active', 'deepseek-v41'], ['stopped', 'inactive', 'deepseek-v41'],
+                                              ['running, another lane', 'active', 'stock']]){
+          feed({config: CONFIG, units: {units}, lifecycle: life({'qwen38-sglang.service': eng('ready'), [ds]: eng('stopped', {target: 'deepseek-v41'})}),
+                lanes_ready: {'deepseek-v41': true, '27b': true}, speech: {unit: 'qwen38-speech.service', installed: true, active, boot: false}});
+          const steps = laneJourneySteps(target);
+          seen[name] = steps.map(s => `${s.name} ${(s.params || {}).verb || ''} ${(s.params || {}).unit || ''}`.trim());
+        }
+        report(seen);
+        """)
+        steps = r["running"]
+        stop = steps.index("unit stop qwen38-speech.service")
+        self.assertLess(stop, steps.index("unit start qwen38-deepseek-v41.service"), steps)
+        self.assertNotIn("unit stop qwen38-speech.service", r["stopped"])
+        self.assertNotIn("unit stop qwen38-speech.service", r["running, another lane"])
+
     def test_the_qwen4_lane_takes_the_box_alone(self):
         # its Load stops every lane beside first, the embeddings lane too, and no lane beside starts while it
         # serves or is the boot lane, which their units' heads refuse
@@ -476,10 +498,11 @@ class ItsLoadStopsNothing(unittest.TestCase):
     def test_what_the_window_says_of_those_lanes_is_what_their_pages_give(self):
         for page, said in (("flash-lane.md", "(MemAvailable sampled throughout, floor 6.9 GiB)"),
                            ("nemotron-super-lane.md", "| MemAvailable, lowest seen | 9.1 GiB "), ("kolibri-lane.md", "| MemAvailable, lowest seen | 10.9 GiB |"),
-                           ("qwen4-35b-lane.md", "MemAvailable, lowest seen: 13.5 GiB")):
+                           ("qwen4-35b-lane.md", "MemAvailable, lowest seen: 13.5 GiB"),
+                           ("deepseek-v41-lane.md", "| lowest seen | 4.3 GiB ")):
             self.assertIn(said, (REPO / "docs" / page).read_text(), page)
         js = (REPO / "dashboard" / "static" / "js" / "base.js").read_text()
-        self.assertIn("({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)\n  || (unit === QWEN4_35B_UNIT ? 13.5 : 0);", js)
+        self.assertIn("({[UFLASH]: 6.9, [NEMOTRON_SUPER_UNIT]: 9.1})[unit] || (unit === KOLIBRI_UNIT && target === 'kolibri' ? 10.9 : 0)\n  || (unit === QWEN4_35B_UNIT ? 13.5 : 0) || (unit === DEEPSEEK_V41_UNIT ? 4.3 : 0);", js)
 
     def test_a_start_the_box_had_too_little_memory_for_says_that(self):
         """Its card and its bay read "cannot start: a file is missing", the word of another refusal (review of v1.60.0). And a lane

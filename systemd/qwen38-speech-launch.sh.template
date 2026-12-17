@@ -2,6 +2,15 @@
 # The speech lane's two processes, started by qwen38-speech.service. Rendered by
 # install-speech.sh from qwen38-speech-launch.sh.template: edit the template, not this file.
 set -u
+# The DeepSeek V4.1 Flash 1214 lane takes the box alone (about 4 GiB left at its lowest, 2026-12-17): this lane does not
+# start beside it, nor while it is the boot lane, as the lanes beside every lane do not (their units' heads). Exit 78,
+# which its unit does not restart.
+for u in qwen38-deepseek-v41; do
+  systemctl -q is-active "$u.service" 2>/dev/null || systemctl -q is-enabled "$u.service" 2>/dev/null || continue
+  echo "preflight: qwen38-speech.service lacks room: $u.service takes the box alone, about 4 GiB left at its lowest: load another lane, then start this one again" >&2
+  sleep 1
+  exit 78
+done
 # Hidden before anything starts: llama.cpp's CUDA backend would otherwise create a context
 # even at -ngl 0, and beside the flash lane that alone can fail for want of GPU memory.
 export CUDA_VISIBLE_DEVICES=

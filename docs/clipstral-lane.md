@@ -97,7 +97,8 @@ Its memory is the box's, 4.6 to 5.0 GiB: a lane loaded while it runs gets a smal
 12 GiB of memory available at least (its cap, rounded up, and the 3 GiB under which the cockpit and the proxy stop the generations
 that run), waits 30 s for them, then stays failed with the reason on its card and in its journal. It does not start beside the flash
 lane, Nemotron 3.5 Super VL, Kolibri-1 in FP8 or Qwen4 35B-A3B, which leave the box 6.9 to 13.5 GiB under their longest prompts, nor
-while the box boots one of the last three, and their Load stops it first. The embeddings lane's page has [the measures of
+while the box boots one of the last three, and their Load stops it first; nor beside the DeepSeek V4.1 Flash 1214 lane (beta),
+which takes the box alone (about 4 GiB left at its lowest), nor while the box boots it. The embeddings lane's page has [the measures of
 both](embed-lane.md#memory-capped-by-its-cgroup-pinned-to-the-a725-cores) beside three text lanes.
 
 Its own pages were 6.0 GiB at the most, with eight clients at once and four photos of 12 megapixels each. Started with its model out

@@ -56,6 +56,29 @@ class ItsUnit(vector_lanes.UnitTests, unittest.TestCase):
         for kw in ({"up": (stock,)}, {"boot": (stock,)}, {}, {"up": (q4,), "n": 1}):
             self.assertEqual(starts(**kw)[0], 0, kw)
 
+    def test_it_does_not_start_beside_the_deepseek_lane_nor_while_the_box_boots_it(self):
+        """The DeepSeek V4.1 Flash 1214 lane (beta) takes the box alone too: it takes about 108 GiB of it once ready and leaves
+        about 4 GiB at its lowest (4.26 under prompts of 518,269 tokens, 2026-12-17). Beside it, or while it is the boot lane,
+        this lane does not start; a start of systemd's own after a death asks the room alone, as beside Qwen4."""
+        unit = self.stage()
+        snap = pathlib.Path(re.search(vector_lanes.PREFLIGHT, unit).group(1))
+        snap.mkdir(parents=True)
+        for f in re.search(vector_lanes.PREFLIGHT, unit).group(2).split():
+            (snap / f).write_text("x")
+        head = re.search(r"ExecStart=/bin/bash -c '(.*?)exec /usr/bin/docker run ", unit, re.S).group(1).replace("\\\n", " ")
+        head = head.replace("/proc/meminfo", str(self.meminfo(40)))
+
+        def starts(**kw):
+            r = subprocess.run(["bash", "-c", self.systemctl(**kw) + "sleep(){ :; }; " + head + " exit 0"], capture_output=True, text=True)
+            return r.returncode, r.stderr
+        ds = "qwen38-deepseek-v41.service"
+        for kw in ({"up": (ds,)}, {"boot": (ds,)}):
+            rc, said = starts(**kw)
+            self.assertEqual(rc, 78, kw)
+            self.assertIn("preflight: qwen38-embed.service lacks room: qwen38-deepseek-v41.service takes the box alone, about "
+                          "4 GiB left at its lowest: load another lane, then start this one again", said)
+        self.assertEqual(starts(up=(ds,), n=1)[0], 0)
+
 
 class ItsCode(vector_lanes.CodeTests, unittest.TestCase):
     L = LANE

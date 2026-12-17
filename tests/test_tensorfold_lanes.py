@@ -424,7 +424,7 @@ class TheStartCheck(unittest.TestCase):
 
 class NeverTheDefault(unittest.TestCase):
     """Cyber-Frost 35B FP8 is a variant: no install, update or recommendation makes it a box's lane, and it is named
-    last of the text lanes."""
+    last of the text lanes, but for the DeepSeek V4.1 Flash 1214 lane, in beta, named after it."""
 
     def test_no_default_names_it(self):
         install = (REPO / "install.sh").read_text()
@@ -438,10 +438,11 @@ class NeverTheDefault(unittest.TestCase):
     def test_it_is_named_last_of_the_text_lanes(self):
         reg = load("lane_registry_for_tensorfold", REPO / "lanes/lane_registry.py")
         text = [lane for lane, f in reg.LANES.items() if f["kind"] == "text"]
-        self.assertEqual(text[-1], "cyber-frost-35b")
+        self.assertEqual(text[-2:], ["cyber-frost-35b", "deepseek-v41"])
         js = (REPO / "dashboard/static/js/base.js").read_text()
         units = re.search(r"^const LANE_UNITS = \[([^\]]*)\]", js, re.M).group(1).split(", ")
-        self.assertEqual(units[units.index("CYBER_FROST_35B_UNIT") + 1], "IMAGE_UNIT")
+        i = units.index("CYBER_FROST_35B_UNIT")
+        self.assertEqual(units[i + 1:i + 3], ["DEEPSEEK_V41_UNIT", "IMAGE_UNIT"])
         oc = load("oc_tensorfold_for_test", REPO / "clients/oc-tensorfold.py")
         self.assertEqual(list(oc.LANES)[-1], "cyber-frost-35b")
 

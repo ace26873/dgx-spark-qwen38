@@ -26,8 +26,17 @@ STEP = between('SPEECH_UNIT_PATH="/etc/systemd/system/qwen38-speech.service"', "
 WANTED = (between("lane_title(){", "\n}\n") + "\n}\n" + between("lane_wanted(){", "\n}\n") + "\n}\n")
 
 
-def run_step(want=1, with_=0, had=False, installer_rc=0, beside=False, marker=False):
+def run_step(want=1, with_=0, had=False, installer_rc=0, beside=False, marker=False, deepseek=None):
+    """deepseek: None, "active" or "enabled", the DeepSeek V4.1 Flash 1214 lane as a systemctl of the test's says it (the
+    box's own systemctl answered before, and the box the suite runs on may boot that lane)."""
     d = pathlib.Path(tempfile.mkdtemp(prefix="speech-step-"))
+    (d / "bin").mkdir()
+    (d / "bin" / "systemctl").write_text(
+        '#!/bin/sh\ncase "$2 $3" in\n'
+        f'  "is-active qwen38-deepseek-v41.service") exit {0 if deepseek == "active" else 3} ;;\n'
+        f'  "is-enabled qwen38-deepseek-v41.service") exit {0 if deepseek == "enabled" else 1} ;;\n'
+        'esac\nexit 3\n')
+    (d / "bin" / "systemctl").chmod(0o755)
     stub = mkfile(d / where("install-speech.sh"))
     stub.write_text(f'#!/bin/sh\necho "ARGS=[$*]" >> "{d}/calls"\nexit {installer_rc}\n')
     stub.chmod(0o755)
@@ -43,7 +52,7 @@ def run_step(want=1, with_=0, had=False, installer_rc=0, beside=False, marker=Fa
               f'SPEECH_UNIT_PATH="{unit}"\n'
               f'speech_step {"beside" if beside else ""}\necho "STATE=$SPEECH_STATE"\nspeech_line\necho "WENT ON"\n')
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
-                       env={"PATH": "/usr/bin:/bin", "HOME": str(d)})
+                       env={"PATH": f"{d / 'bin'}:/usr/bin:/bin", "HOME": str(d)})
     calls = (d / "calls").read_text().splitlines() if (d / "calls").exists() else []
     r.marker = (cfg / "speech.unproved").exists()
     return r, calls
@@ -70,6 +79,23 @@ class TheSpeechLaneIsInstalledByAPlainRun(unittest.TestCase):
         r, calls = run_step(with_=1, had=True)
         self.assertEqual(calls, ["ARGS=[]"])
         self.assertIn("STATE=proved", r.stdout)
+
+    def test_beside_the_deepseek_lane_its_update_goes_through_and_its_round_trip_waits(self):
+        """The DeepSeek V4.1 Flash 1214 lane takes the box alone, serving or the boot lane: the speech lane's launcher
+        refuses to start beside it, and its installer the round trip. Named (--with-speech), or new, it was run and
+        refused, and the summary said its update had not gone through (found in review, 2026-12-17)."""
+        for deepseek in ("active", "enabled"):
+            for had, with_ in ((True, 1), (False, 0)):
+                with self.subTest(deepseek=deepseek, had=had, with_=with_):
+                    r, calls = run_step(with_=with_, had=had, deepseek=deepseek)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertEqual(calls, ["ARGS=[--no-smoke]"])
+                    self.assertIn("STATE=unproved", r.stdout)
+                    self.assertIn("its round trip not run: the DeepSeek V4.1 Flash 1214 lane takes the box alone", r.stdout)
+                    self.assertTrue(r.marker, "the next plain run on another lane proves it")
+        # a plain update of a lane proved before: as on any box that boots another lane, brought up to date
+        r, calls = run_step(had=True, deepseek="enabled")
+        self.assertEqual((calls, "STATE=installed" in r.stdout, r.marker), (["ARGS=[--no-smoke]"], True, False))
 
     def test_a_failure_is_said_and_the_run_goes_on(self):
         for had in (False, True):

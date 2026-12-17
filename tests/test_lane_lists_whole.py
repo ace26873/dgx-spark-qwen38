@@ -87,6 +87,11 @@ HF_UNITS = {("qwen38-flash.service" if t.name == "qwen38-flash-launch.sh.templat
              else t.name[:-len(".template")].replace("qwen38-sglang-1m.", "qwen38-sglang.").replace("qwen38-sglang-64.", "qwen38-sglang."))
             for t in glob("qwen38-*.template")
             if re.search(r"-v __HF_CACHE__:/root/\.cache/huggingface\b", t.read_text())}
+# the lanes on ds4-dfm-rs's server (the DeepSeek V4.1 Flash 1214 lane, v1.69): a container that mounts the folder its
+# installer keeps its pack in, not the HF cache; with HF_UNITS, the lanes that run in a container (the cockpit's
+# UNIT2CONT, the containers uninstall.sh removes)
+DS4 = {t.name[:-len(".template")] for t in glob("qwen38-*.template") if re.search(r"/ds4-server\b", t.read_text())}
+CONTAINED = HF_UNITS | DS4
 # switch-model.sh's targets, by the lane each block switches to
 CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kolibri.service",
                "nemotron": "qwen38-nemotron.service", "nemotron-super": "qwen38-nemotron-super.service",
@@ -97,7 +102,8 @@ CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kol
                "image-h3": "qwen38-image-h3.service", "transcribe": "qwen38-transcribe.service",
                "lfm25": "qwen38-lfm25.service", "lfm3": "qwen38-lfm3.service", "inkling": "qwen38-inkling.service",
                "qwen4-35b": "qwen38-qwen4-35b.service", "qwen4-35b-uncensored": "qwen38-qwen4-35b.service",
-               "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service", "cyber-frost-35b": "qwen38-cyber-frost-35b.service"}
+               "qwen4-35b-fp8": "qwen38-qwen4-35b-fp8.service", "cyber-frost-35b": "qwen38-cyber-frost-35b.service",
+               "deepseek-v41": "qwen38-deepseek-v41.service"}
 
 
 # The two families one lane apart (the vLLM lanes less Kolibri are the b12x lanes) are told by the
@@ -108,8 +114,12 @@ CHOICE_LANE = {"kolibri": "qwen38-kolibri.service", "kolibri-nvfp4": "qwen38-kol
 # the cockpit's NEMOTRON_LANES is that family's table, named before FP4-Local joined it.
 # the diffusion lanes (image, MiniMax-H3-Image, video) are a family of their own since Library deletes their
 # runtimes' caches (the cockpit's DIFFUSION_UNITS, v1.51.0): a list named for them is that family
+# the lanes whose clients follow the window their unit starts with, the targets of the cockpit's clients action
+# (switch-model.sh --clients): a list named for them (base.js WINDOW_CLIENTS) is that family (v1.69, the DeepSeek lane its third)
+WINDOW = {CHOICE_LANE[t] for t in re.findall(r'"([a-z0-9-]+)"', re.search(
+    r'ACTIONS\["clients"\] = \{.*?"target": \[([^\]]*)\]', (REPO / "dashboard" / "cockpit.py").read_text(), re.S).group(1))}
 NAMED_FAMILIES = (("b12x", "B12X"), ("nemotron_lanes", "B12X"), ("vllm", "VLLM"), ("other_text", "OTHER_TEXT"),
-                  ("diffusion", "DIFFUSION"))
+                  ("diffusion", "DIFFUSION"), ("window_clients", "WINDOW"))
 
 
 def family_of(name):
@@ -128,7 +138,9 @@ def whole(named: set, own: set, name=None) -> bool:
     fam = family_of(name)
     if fam is not None:
         return named == fam
-    if named in (ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS, GIVE_BACK):
+    # the lanes beside every lane are a family of their own: a lane that takes the box alone names them to stop them (v1.69)
+    if named in (ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS, CONTAINED,
+                 GIVE_BACK, BESIDE):
         return True
     return any(named == ENGINE - {o} or named == TEXT - {o} for o in own)
 
@@ -141,7 +153,7 @@ def missing(named: set, name=None, own=frozenset()) -> list:
     named = named & (ENGINE | BESIDE)
     fam = family_of(name)
     if fam is None:
-        fams = [ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS, GIVE_BACK]
+        fams = [ENGINE, ENGINE | BESIDE, TEXT, VLLM, NOT_SGLANG, SGLANG_TEXT, LANE_BEFORE, CONFORMITY, HF_UNITS, CONTAINED, GIVE_BACK]
         fams += [ENGINE - {o} for o in own] + [TEXT - {o} for o in own]
         fam = min((f for f in fams if named <= f), key=len, default=ENGINE)
     return sorted(u[7:-8] for u in fam - named) or [f"no {sorted(u[7:-8] for u in named - fam)}"]
@@ -342,7 +354,7 @@ class TheLanesAreWhatTheTemplatesSay(unittest.TestCase):
         # the Liquid AI LFM3 lane runs vLLM's own nightly, without b12x, as the Kolibri lane runs none
         self.assertEqual(B12X, VLLM - {"qwen38-kolibri.service", "qwen38-lfm3.service"})
         # and the llama.cpp lanes, none of them a vLLM lane
-        self.assertEqual(LLAMACPP, {"qwen38-flash-unsloth.service", "qwen38-transcribe.service"})
+        self.assertEqual(LLAMACPP, {"qwen38-flash-unsloth.service", "qwen38-transcribe.service", "qwen38-deepseek-v41.service"})
         self.assertLess(TRANSCRIBE, ENGINE)
         self.assertFalse(LLAMACPP & VLLM)
         # and the TensorFold lanes (v1.65.0), none of another engine
@@ -408,7 +420,7 @@ class EveryListNamesThemAll(unittest.TestCase):
         self.assertLessEqual({"IMAGE_UNIT", "VIDEO_UNIT", "KOLIBRI_UNIT", "NEMOTRON_UNIT", "NEMOTRON_SUPER_UNIT",
                               "FLASH_LOCAL_UNIT", "ORNITH_UNIT", "FLASH_UNSLOTH_UNIT", "IMAGE_H3_UNIT", "TRANSCRIBE_UNIT",
                               "LFM25_UNIT", "LFM3_UNIT", "INKLING_UNIT", "QWEN4_35B_UNIT", "QWEN4_35B_FP8_UNIT",
-                              "CYBER_FROST_35B_UNIT", "EMBED_UNIT", "CLIPSTRAL_UNIT", "OCR_UNIT"},
+                              "CYBER_FROST_35B_UNIT", "DEEPSEEK_V41_UNIT", "EMBED_UNIT", "CLIPSTRAL_UNIT", "OCR_UNIT"},
                              set(consts), consts)
 
         def unit_of(e):

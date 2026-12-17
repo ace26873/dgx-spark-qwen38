@@ -62,8 +62,9 @@ class WhatEachEngineReports(unittest.TestCase):
             with self.subTest(unit=unit):
                 if e["reports"] is None:
                     # the cockpit reads no version there: the engine is named outright (the
-                    # diffusion lanes, and the PyTorch of the 27B lane's image, which the two embeddings lanes run on)
-                    self.assertIn(e["engine"], ("SGLang Diffusion", "PyTorch"), e["engine"])
+                    # diffusion lanes, and the PyTorch of the 27B lane's image, which the two embeddings lanes run on),
+                    # and ds4-dfm-rs, whose image and engine say no version (the DeepSeek lane)
+                    self.assertIn(e["engine"], ("SGLang Diffusion", "PyTorch", "ds4-dfm-rs"), e["engine"])
                     continue
                 said = said_instead.get(unit) or e["version"].split(" + ")[0].split()[-1]   # 1.0.0, 53295c6, 0.29.0
                 self.assertIn(said, e["reports"], (e["version"], e["reports"]))
@@ -190,6 +191,20 @@ class EachVersionIsTheOneInstalled(unittest.TestCase):
                 self.assertEqual(self.pin(other), assigned(script, var))
                 self.assertEqual({k: EN.ENGINES[other][k] for k in ("engine", "version", "reports", "pin")},
                                  {k: EN.ENGINES[unit][k] for k in ("engine", "version", "reports", "pin")})
+
+    def test_the_ds4_lane(self):
+        # ds4-dfm-rs's image, pulled by the digest its installer pins: no version in it nor from its engine, so the digest
+        # is its version, cut as the page cuts one, and the cockpit reads none from it
+        unit = "qwen38-deepseek-v41.service"
+        pinned = assigned("install-deepseek-v41.sh", "DEEPSEEK_V41_IMAGE")
+        self.assertEqual(self.pin(unit), pinned)
+        self.assertRegex(pinned, r"^cr\.hf\.co/baekpica/ds4-dfm-rs@sha256:[0-9a-f]{64}$")
+        self.assertEqual(EN.ENGINES[unit]["engine"], "ds4-dfm-rs")
+        self.assertEqual(EN.ENGINES[unit]["version"], "image sha256:" + pinned.split("@sha256:")[1][:8])
+        self.assertIsNone(EN.ENGINES[unit]["reports"])
+        self.assertTrue(EN.runs_pin(unit, [pinned]))
+        self.assertFalse(EN.runs_pin(unit, ["cr.hf.co/baekpica/ds4-dfm-rs@sha256:" + "a" * 64]))
+        self.assertEqual(EN.label(unit), "ds4-dfm-rs image sha256:" + pinned.split("@sha256:")[1][:8])
 
     def test_the_tensorfold_lanes(self):
         # one image for the two, read where tensorfold-lane.sh pins it: its full digest, or before it is published the

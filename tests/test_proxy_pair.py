@@ -3706,6 +3706,8 @@ class TheLaneNamesAreThoseTheUnitsServe(unittest.TestCase):
         for t in glob("*.template"):
             # llama-server's --alias, the name of a llama.cpp lane (v1.48)
             served |= set(re.findall(r"--(?:served-model-name|alias)[ =]([A-Za-z0-9._/-]+)", t.read_text()))
+            # ds4-dfm-rs's --model-id, a name (v1.69.0): text-embeddings-inference's and the OCR lane's give a folder
+            served |= set(re.findall(r"--model-id ([A-Za-z0-9._-]+)\s", t.read_text()))
             # TensorFold's --name, on a line of its own after serve (v1.65.0): docker's own --name names a container
             served |= set(re.findall(r"^[ \t]+--name ([A-Za-z0-9._/-]+)", t.read_text(), re.M))
         # the embed lane's name is not one of the pair's: /v1/embeddings is no pair route, and a

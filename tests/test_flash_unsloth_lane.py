@@ -1055,8 +1055,9 @@ class TheProxyKnowsLlamaCpp(unittest.TestCase):
         cls.kp = proxy()
 
     def test_closing_is_its_abort_as_on_vllm(self):
-        # and TensorFold's, the two TensorFold lanes' engine (v1.65.0), which cancels a request whose client is gone
-        self.assertEqual(self.kp.CLOSE_ABORTS, frozenset({"vllm", "llamacpp", "tensorfold"}))
+        # and TensorFold's, the two TensorFold lanes' engine (v1.65.0), which cancels a request whose client is gone, and
+        # ds4-dfm-rs's, the DeepSeek V4.1 Flash 1214 lane's (v1.69.0), which names itself "ds4.c" and does the same
+        self.assertEqual(self.kp.CLOSE_ABORTS, frozenset({"vllm", "llamacpp", "tensorfold", "ds4.c"}))
 
     def test_its_window_is_the_context_its_models_route_says(self):
         rows = [{"id": "qwen3.8-flash-next-unsloth", "owned_by": "llamacpp", "meta": {"n_ctx": 262144}}]

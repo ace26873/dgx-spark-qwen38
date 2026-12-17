@@ -236,6 +236,39 @@ class TheCard(unittest.TestCase):
         self.assertTrue(r["dd"], "the facts are read")
         self.assertLessEqual(max(len(x) for x in r["dd"]), 36, r["dd"])
 
+    def test_beside_the_deepseek_lane_its_start_is_disabled_and_says_why(self):
+        """The DeepSeek V4.1 Flash 1214 lane takes the box alone: the lane's launcher refuses to start beside it, or while it is
+        the boot lane (its exit 78), and its card offered a Start that failed (found in review, 2026-12-17). Its Start stays in
+        its place, disabled: hidden, it took a row of the card away on a phone (stability-check.mjs, 2026-12-17)."""
+        r = page(self, r"""
+        const ds = 'qwen38-deepseek-v41.service', seen = {};
+        const at = (name, engines, boot, s) => {
+          const units = {'qwen38-sglang.service': {active: 'inactive', enabled: boot === 'qwen38-sglang.service' ? 'enabled' : 'disabled'},
+                         [ds]: {active: engines[ds] === 'ready' ? 'active' : 'inactive', enabled: boot === ds ? 'enabled' : 'disabled'}};
+          const life = {engines: Object.fromEntries(Object.entries(engines).map(([u, st]) => [u, {state: st, target: u === ds ? 'deepseek-v41' : 'stock', elapsed: 600}])),
+                        events: [], blocked: {}};
+          feed({config: CONFIG, units: {units}, lifecycle: life, speech: speech(s)});
+          const c = card(), why = $('speech-box').querySelector('.why-off');
+          const st = [...$('speech-box').querySelectorAll('button')].find(x => x.textContent === 'Start Speech');
+          seen[name] = {shown: c.shown, why: why.hidden ? '' : why.textContent, start: [st.hidden, st.disabled, st.title]};
+        };
+        at('serving', {[ds]: 'ready'}, ds);
+        at('boot', {'qwen38-sglang.service': 'ready', [ds]: 'stopped'}, ds);
+        at('running beside', {[ds]: 'ready'}, ds, {active: 'active', sub: 'running'});
+        at('other', {'qwen38-sglang.service': 'ready'}, 'qwen38-sglang.service');
+        report(seen);
+        """)
+        said = ("DeepSeek V4.1 Flash 1214 takes the box alone, about 4 GiB left at its lowest: this lane does not start beside "
+                "it, nor while it is the boot lane. Load another lane first.")
+        for case in ("serving", "boot"):
+            self.assertEqual(r[case]["shown"], ["Start Speech", "Start with the box", "Journal"], case)
+            self.assertEqual(r[case]["start"], [False, True, said], case)
+            self.assertEqual(r[case]["why"], said, case)
+        self.assertIn("Stop Speech", r["running beside"]["shown"])
+        self.assertIn("and this lane holds its host memory beside it: stop it.", r["running beside"]["why"])
+        self.assertEqual(r["other"], {"shown": ["Start Speech", "Start with the box", "Journal"], "why": "",
+                                      "start": [False, False, ""]})
+
     def test_not_installed_it_says_how_and_offers_nothing(self):
         r = page(self, r"""
         feed({config: CONFIG, speech: speech({installed: false})});

@@ -99,7 +99,7 @@ class TheLoadSheetSaysItsDownload(unittest.TestCase):
                                     ("install-ornith-122b.sh", "ORNITH_122B_GB", "ornith-122b"), ("install-flash-unsloth.sh", "FLASH_UNSLOTH_GB", "flash-unsloth"),
                                     ("install-flash-unsloth.sh", "FLASH_UNSLOTH_IQ3_GB", "flash-unsloth-iq3"), ("install-transcribe.sh", "TRANSCRIBE_GB", "transcribe"),
                                     ("install-lfm25.sh", "LFM25_GB", "lfm25"), ("install-lfm3.sh", "LFM3_GB", "lfm3"), ("install-inkling.sh", "INKLING_GB", "inkling"),
-                                    ("install-ocr.sh", "OCR_GB", "ocr")):
+                                    ("install-ocr.sh", "OCR_GB", "ocr"), ("install-deepseek-v41.sh", "DEEPSEEK_V41_GB", "deepseek-v41")):
             m = re.search(rf'^{var}="(\d+)"', (REPO / where(script)).read_text(), re.M)
             self.assertEqual(r[target], int(m.group(1)), target)
 
