@@ -1,5 +1,143 @@
 # Changelog
 
+## v1.69.0 (2026-12-17): BETA, the DeepSeek V4.1 Flash 1214 lane: DeepSeek's mixture of experts on one DGX Spark, images and 524,288 tokens
+
+A lane of its own, in beta, never a box's default: DeepSeek's DeepSeek-V4.1-Flash-1214 (MIT) in Baekpica's hVQ pack for
+ds4-dfm-rs (MIT, revision `bf762e52`), served by ds4-dfm-rs's own server (MIT) from the image its project publishes
+(`cr.hf.co/baekpica/ds4-dfm-rs`, pinned by its digest), as `deepseek-v4.1-flash` on the text lanes' port, behind the
+proxy and its key, OpenAI or Anthropic dialect alike: text and images in, its reasoning apart, its tool calls parsed,
+one request at a time with a window of 524,288 tokens (docs/deepseek-v41-lane.md). Its engine takes no key of its own:
+it listens on 127.0.0.1 alone, whatever `ENGINE_BIND` says, and the proxy asks the box's key.
+
+- **The model, resident; DeepSeek's Engram, read from the disk.** The pack's 384 routed experts are vector-quantized by
+  8 dimensions, about 1.6 bits a weight, the rest in Q4_K with DeepSeek's three MTP draft towers: 113.6 GB, held whole
+  in memory. DeepSeek's own two Engram tables (203.1 GB, the checkpoint's shards as DeepSeek publishes them) stay on the
+  disk, and the engine reads their rows as the tokens need them, with io_uring: the lane's container runs under Docker's
+  default seccomp profile with the three io_uring calls allowed (fetched from moby at a pinned commit, checked against
+  its sha256, nothing else changed), and its install refuses tables on a USB or a rotating disk
+  (`DEEPSEEK_V41_SLOW_DISK=1` serves from one anyway): from a USB disk a prefill ran at a tenth of the speed.
+- **Its files, pinned one by one.** Every file by its sha256 and its size, as the Hub's LFS pointers give them and the
+  pack's own `SHA256SUMS` says (`lanes/deepseek-v41-files.txt`, asked every day by `tools/check-pins.sh`), fetched into
+  a folder of the lane's own; the model, which the pack ships as 40 byte ranges, assembled on the box, each range
+  deleted once appended, and checked whole. A file already there, or a link to the same file on another disk, is checked
+  once and used where it lies, the model's window written in it there (a link's file too, which its install says); a
+  link whose file is not the one its pin names is never replaced by a download (its file left on the other disk, the new
+  one in the lane's folder): the install stops before fetching anything and says what to do. 322 GB in all with the
+  image, and up to 16 GiB of KV checkpoints its engine keeps in the lane's folder, which the room asked before a
+  download counts. The folder (`DEEPSEEK_V41_DIR`), `DEEPSEEK_V41_SLOW_DISK` and the memory gate
+  (`DEEPSEEK_V41_MEM_GATE_GIB`), given once, hold for the runs after, a Load from the cockpit included. Its unit names a
+  mark of the pins its version sets, made once its files are found checked against them: it does not start without it,
+  and a version that moves a pin names another, so that an update leaves its new unit waiting for the lane's Load, which
+  fetches what moved, where the update itself would have fetched or hashed 113.6 GB. The marks stay through that
+  download and go only as a file the unit in place serves is replaced, or found changed since its check (a copy cut
+  short, a disk's error): a download that fails or is cut short leaves the lane serving what it served, its unit still
+  starting after a crash or a reboot. An update reads its unit as the box has it (`lanes/lanes.sh`'s `unit_needs` took
+  its `--model-id`, the name it serves under, for a checkpoint never there).
+- **Its window, 524,288 tokens, written in the model.** ds4-dfm-rs reads V4.1's window from the model's header alone and
+  refuses `--ctx`; its admission asks twice the prefill's peak of available memory for every request, a turn that reuses
+  the conversation's KV included. At the pack's 1,048,576 a conversation's next turn past about 524,288 tokens was
+  refused on the reference box (short by 1.2 GiB after a first prompt of 1,000,004 tokens). The install writes 524,288
+  in the header, in place (`lanes/gguf-window.py`, the 8 bytes of one value), and checks the file it serves against its
+  own pin: each request then asks 904 MiB less. That key bounds the engine's context and sizes what it allocates; its
+  RoPE reads a constant. `--uninstall` and `./uninstall.sh` write the pack's value back when they keep the files.
+- **The box its own.** Its unit starts only with 116 GiB available and conflicts with every other engine unit; the
+  embeddings, Clipstral and OvisOCR3 units and the speech lane's launcher refuse to start beside it or while it is the
+  boot lane (exit 78, which their units do not restart), its Load from the cockpit stops them first, `switch-model.sh`
+  names them, the speech lane's card keeps its Start disabled and says why, and its proof refuses to run beside them
+  (`./install.sh`'s proof of it stops them, then starts them again, a run cut short included, once the lane is stopped,
+  or says the command that does it). While it serves, the cockpit's memory floor, under which it stops the generations
+  in flight, is 2 GiB instead of 3: a request its engine admits at the edge of its admission goes down to about 2.1 GiB
+  (`COCKPIT_DS4_MEM_FLOOR_GIB` moves it). A 64 GB DGX Spark refuses it.
+- **Its reasoning, as each client means it** (proxy v6.73). ds4-dfm-rs reads a chat request's level at its top alone: a
+  level opencode's variants put in `chat_template_kwargs` moves there, `enable_thinking` (or DeepSeek's own `thinking`)
+  becomes its switch, and a chat request that names neither gets `reasoning_effort` "high"; Claude Code's adaptive
+  thinking is read as the effort it names (it asks high), and its thinking off as off; a client's own level or switch,
+  and the reasoning it sends back, go as they came, the first request after a switch included, and one held while the
+  lane boots (the proxy reads which engine serves before it rewrites one, and again once a held one's engine answers).
+  Claude Code keeps the reasoning that comes back, though it asks it omitted from its display.
+- **Its images, as it reads them** (proxy v6.73). The vision tower reads PNG and JPEG, up to 1,024 tokens an image. The
+  engine refuses the whole request for an image it cannot take, at every turn after it, which an agent's conversation
+  keeps: on this lane the proxy says each such image to the model in words, in the image's place and the same at every
+  turn (a format it does not read, past its size or its decoder's limits, or past what its memory admission takes beside
+  the prompt, counted as the engine counts it, at the window it says and while no other request is on it by the proxy's
+  count and the engine's own, since it reads its memory as each one starts, or refused by it (for memory, the oldest
+  images, as many as the others need), its refusal read in the engine's error whatever its status, never in what the
+  model writes), so that the conversation goes on and its KV stays reusable. The DeepSeek image token written as text in
+  a prompt is escaped.
+- **What the engine lacks, the proxy says.** No count route: `/v1/messages/count_tokens` is answered from the body. A
+  request whose client leaves is closed, which ds4-dfm-rs takes as its cancel. No System One and no cache flush on it.
+- **Clients and cockpit.** opencode gets a provider with four variants by the engine's names (high, max, low, none), the
+  turns' reasoning sent back in `reasoning_content` (`interleaved`), images attached, and limits for the window: 435,000
+  and 64,000 on opencode 1.x, 519,000, 518,000 of input and 64,000 on opencode 2; pi and omp get the lane too. The
+  cockpit has its card, its Load (which checks its files against its pins whenever their mark is missing), its
+  preparation (its image and 318 GB of files), its start followed in its log, its engine panel and counters from
+  `/v1/models` and `/metrics`, its pack in the Library, marked beta; the check of opencode's limits takes its window
+  whole, as the proxy does. The cockpit's name for the model that serves, before its engine has said its own (its
+  canary's request, System One's probe), names this lane's and the Qwen3.8 Flash-Next Unsloth GGUF lane's, where it
+  named the 27B's.
+- **Its proof** (`--with-deepseek-v41`) asks a reply of 4,096 tokens and a tool call of 8,192 at the level high, 15 min
+  each: `lanes/vllm-lane.sh` takes `VLANE_TOP`, `VLANE_READY_PATH`, `VLANE_TOOL_TOKENS` and `VLANE_ASK_S` (other lanes
+  unchanged).
+- **Like the other lanes.** `switch-model.sh`, `prepare-lane.sh`, `--no-deepseek-v41`, the uninstall (its files kept and
+  said; in a folder of your choosing, the command printed names the lane's own files alone, and the records of the
+  lane's settings stay for a next install), its container run as the box's user (root inside under rootless Docker, as
+  every fetch of this repo), the sudoers allowlist, the preflight's room (what its files lack, and one part of the model
+  more while it assembles), the lane lists of the CI. The whole box needs about 1877 GB of disk now (1910 with the cache
+  on another disk).
+
+Measured on the reference box through the lane itself on 2026-12-17 (its unit started by the cockpit's Load, the
+requests sent through the proxy, the GPU clock capped at 2,000 MHz, every other lane stopped): ready 169 s after its
+start, its model read from a USB SSD; 9.5 GiB of memory available once ready and 4.3 GiB at the lowest, sampled every
+half second through its whole proof, under prompts of 518,269 tokens; 32.2 tok/s decoding one request (31.4 to 33.5),
+its first token in 0.47 to 0.50 s; 24 of 24 tool-call tasks on each of three passes; prompts of 204,660, 518,269 and
+518,207 tokens read at 1,653, 1,434 and 1,433 tok/s and their needles found, the next turn of the conversation of
+518,284 tokens answered from its reused KV, its first token in 0.89 s, and an image read after a conversation of 204,660
+tokens.
+
+Proven before the release, on the reference box with this branch installed (`./install.sh`, no error) and the lane
+loaded by the cockpit:
+
+- Through the proxy, every request answered as asked: text in both dialects; the reasoning as each client's shape asks
+  it (Claude Code's own, captured from Claude Code 2.1.345 through `claude-local`, with its thinking on and off, and a
+  chat request naming no level); PNG and JPEG images read in a chat message and in a tool result, one declared with
+  another type read as its bytes say, a WebP said in words, the image token written as text escaped; a count answered; a
+  client that left after 3 s canceled in the engine (its counters: one canceled, none in flight), the next request
+  served.
+- Real clients reading an image: Claude Code through `claude-local` with its thinking and without, and `opencode run`
+  with the image attached, each read the number in it, 4721, and its color, blue. Its reasoning in Claude Code: the
+  shape Claude Code sends, replayed, comes back with its thinking block, and Claude Code keeps it.
+- The clients on the lane, as the matrix runs them: Claude Code, opencode, Hermes, pi, the Anthropic SDK, fetch from
+  Node and from Bun, LiteLLM: 8 of 8.
+- Tests: the check of opencode's limits (`dashboard/tests/test_deepseek_cockpit.py`) fails on the old cockpit, which
+  read "opencode asks for more than this engine can hold" on every view of the reference box with this lane loaded; the
+  lane names the proxy takes from the units (`tests/test_proxy_pair.py`) failed on the old code for this lane's
+  `--model-id`, and fails again with the name taken out of the proxy's list. `tests/test_deepseek_lane.py` joins the
+  files the CI measures the proxy's coverage with (82 % without it, under its floor of 85 %, and 86 % with it). An
+  update of the lane (`tests/test_deepseek_lane.py`: its unit, its files all there, read as lacking nothing; a moved
+  pin, its new unit waiting for the Load, a pin moved at the same size fetched again, the model's from its ranges; the
+  mark of the unit in place kept while no file changes, and through a download that fails or an assembly refused, and
+  taken away before its fetch when a file in place changed since its check, a link's file too; a file to fetch whose
+  place is a link refused, the link and its file as they were; its start refused without the mark of its pins, and the
+  cockpit's Load reading it as not startable then, `dashboard/tests/test_deepseek_cockpit.py`), its uninstall (the marks
+  of its pins gone with it, `tests/test_uninstall_deepseek.py`), its images' memory (at the window its engine says
+  before any pool is read, and with another request on the engine, one its client left included; a refusal for memory
+  leaving out the oldest images the others need, the newest kept, and one at least) and the lanes its proof stops (held
+  before each stop, started again when `./install.sh` is cut short during the proof, its SIGHUP, its SIGTERM, its output
+  gone, once the lane is stopped and not while it stops, the command said when it still runs or a lane does not run
+  after its start) fail on the old code. The boot logs of this lane and of the TensorFold lanes are read in
+  `dashboard/tests/test_lifecycle.py` too, which the mutation score runs: 93.8 % of `dashboard/lifecycle.py`'s mutants
+  caught without them, under its floor of 95 %, and 96.2 % with them. A test of the proxy's aborts raced its stand-in
+  engine on a loaded box (the full run of the changed tests before this release failed on it once): the engine noted an
+  answer drained after its client had read its end and cleared what the test reads, and the next request's wait ended on
+  that note before its own abort came. Each test now waits for every answer the engine began to end; a pause of 20 to 80
+  ms put in the engine failed it in 3 runs of 6 before, and in none of 9 after.
+
+What an update does: the proxy restarts on v6.73, as at every update; the units of the other lanes are rewritten with
+the new one among those they conflict with (and the three lanes beside every lane with their refusal), each serving lane
+keeping its unit until its next Load, as usual. The speech lane gets its launcher's refusal and is restarted if it was
+running, as at each change of its files (beside the DeepSeek lane, or with it as the boot lane, that restart is refused
+and its unit stays failed, the reason in its journal). Nothing of this lane is fetched until its first Load.
+
 ## v1.68.1 (2026-12-14): a lane whose runtime was never built no longer claims one moved
 
 An update of the image, MiniMax-H3-Image or video lane says what its new unit lacks, one line each, and waits for the
