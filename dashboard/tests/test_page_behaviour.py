@@ -3119,7 +3119,7 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
     """Asked on 2026-11-30: in Now and in Lanes, the models in an order that makes sense, the most capable first
     ("Inkling 2 Mini est supérieur ou égal à Qwen3.8 27B"). It was the order the lanes came in: Inkling last of
     the text lanes, after a 1.7B model. Since 2026-12-04 the newest lane, Qwen4 35B-A3B, opens both views
-    (« tout en haut »)."""
+    (« tout en haut »); since 2026-12-17 DeepSeek V4.1 Flash 1214 and Cyber-Frost 35B FP8 follow the two Qwen4 lanes."""
 
     def test_the_same_order_in_both_views_every_lane_in_it(self):
         r = run(self, r"""
@@ -3134,11 +3134,11 @@ class TheLanesGoFromTheMostCapableDown(unittest.TestCase):
             at = [next(i for i, s in enumerate(seen) if s.startswith(t)) for t in r["titles"]]
             self.assertEqual(at, sorted(at), seen)
         text = [u.removeprefix("qwen38-").removesuffix(".service") for u in r["units"]]
-        # the Qwen4 35B-A3B FP8 lane beside the Qwen4 35B-A3B lane, the same model; Cyber-Frost 35B FP8, a variant whose
-        # refusals were reduced (v1.65.0), then the DeepSeek V4.1 Flash 1214 lane, in beta, last of the text lanes
-        self.assertEqual(text[:15], ["qwen4-35b", "qwen4-35b-fp8", "flash-local", "flash", "flash-unsloth", "inkling", "sglang",
-                                     "ornith-122b", "nemotron-super", "kolibri", "nemotron", "lfm25", "lfm3", "cyber-frost-35b",
-                                     "deepseek-v41"])
+        # the Qwen4 35B-A3B FP8 lane beside the Qwen4 35B-A3B lane, the same model; then the DeepSeek V4.1 Flash 1214 lane,
+        # in beta, and Cyber-Frost 35B FP8, a variant whose refusals were reduced (v1.65.0), before the Flash-Next builds
+        self.assertEqual(text[:15], ["qwen4-35b", "qwen4-35b-fp8", "deepseek-v41", "cyber-frost-35b", "flash-local", "flash",
+                                     "flash-unsloth", "inkling", "sglang", "ornith-122b", "nemotron-super", "kolibri", "nemotron",
+                                     "lfm25", "lfm3"])
         self.assertEqual(text[15:], ["image", "image-h3", "video", "transcribe", "embed", "clipstral", "ocr"])
 
 
@@ -3146,7 +3146,8 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
     """Asked on 2026-10-25: a card says Qwen4 27B is coming. From 2026-11-06 ("en tout premier,
     avant qwen3.8 27b") it opened the rack; since 2026-12-04 it follows the Qwen4 35B-A3B lane, which opens
     it, once, however often the rack renders, says no date and no architecture (Qwen published neither),
-    and loads nothing: a click only says it is not out."""
+    and loads nothing: a click only says it is not out. Since 2026-12-17 a second card to come follows it,
+    NemoChonk-Nano-95B-A7B-Preview, before the Qwen4 35B-A3B FP8 lane."""
 
     def test_the_card_follows_the_new_lane_and_loads_nothing(self):
         r = run(self, r"""
@@ -3158,18 +3159,20 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
         const before = __fetches.length;
         clear($('toasts')); card.click(); await __settle();
         report({n: soon.length, at: rack.indexOf(card), next: rack[rack.indexOf(card) + 1].querySelector('h3').textContent,
-                before: rack[0].querySelector('h3').textContent,
+                lane: rack[rack.indexOf(card) + 2].querySelector('h3').textContent, before: rack[0].querySelector('h3').textContent,
                 bays: rack.length, title: card.querySelector('h3').textContent, cap: card.querySelector('.cap').textContent,
                 lamp: card.querySelectorAll('.cap .lamp').length, text: card.textContent, toast: toastText(),
                 fetched: __fetches.slice(before).map(x => x.url), aria: card.getAttribute('aria-label'),
                 room: [card.querySelector('.foot .act').style.visibility, card.querySelector('.foot .act').getAttribute('aria-hidden')]});
         """)
-        self.assertEqual(r["n"], 1)
+        self.assertEqual(r["n"], 2)
         self.assertEqual(r["at"], 1)
         self.assertTrue(r["before"].startswith("Qwen4"), r["before"])
-        # the lane after it: the Qwen4 35B-A3B FP8 lane, the same model on TensorFold (v1.65.0)
-        self.assertTrue(r["next"].startswith("Qwen4 35B-A3B FP8"), r["next"])
-        self.assertEqual(r["bays"], 23)   # the twenty-two lanes and this card
+        # the card after it: NemoChonk-Nano-95B-A7B-Preview, to come too; then the Qwen4 35B-A3B FP8 lane, the same model
+        # as the lane that opens the rack, on TensorFold (v1.65.0)
+        self.assertTrue(r["next"].startswith("NemoChonk-Nano-95B-A7B-Preview"), r["next"])
+        self.assertTrue(r["lane"].startswith("Qwen4 35B-A3B FP8"), r["lane"])
+        self.assertEqual(r["bays"], 24)   # the twenty-two lanes and the two cards to come
         self.assertEqual((r["title"], r["cap"], r["lamp"]), ("Qwen4 27B", "coming soon", 0))
         self.assertIn("not released yet", r["text"])
         self.assertIn("no date yet", r["text"])
@@ -3183,7 +3186,9 @@ class ALaneToComeFollowsTheNewLane(unittest.TestCase):
 
 class TheNewLaneOpensBothViews(unittest.TestCase):
     """Asked on 2026-12-04: Qwen4 35B-A3B "tout en haut" of Now and of Lanes, with "New" in a pill that shows, and the
-    crystal art made for Qwen4 behind it. It came fourth, after Flash-Next's three builds, and nothing said it was new."""
+    crystal art made for Qwen4 behind it. It came fourth, after Flash-Next's three builds, and nothing said it was new.
+    Since 2026-12-17 DeepSeek V4.1 Flash 1214 wears New and Beta too, in its pills and in what a screen reader says; the
+    crystal art stays Qwen4's alone."""
 
     def test_first_in_both_views_with_its_pill_however_often_they_render(self):
         r = run(self, r"""
@@ -3195,13 +3200,19 @@ class TheNewLaneOpensBothViews(unittest.TestCase):
         report({bay: rack[0].querySelector('h3').textContent, bayFresh: rack[0].classList.contains('fresh'), bayPill: pill(rack[0]),
                 aria: rack[0].getAttribute('aria-label'), card: cards[0].querySelector('h2').textContent,
                 cardFresh: cards[0].classList.contains('fresh'), cardPill: pill(cards[0]),
-                pills: document.querySelectorAll('.new-pill').length, fresh: document.querySelectorAll('.fresh').length});
+                ariaDs: rack.find(b => b.querySelector('h3').textContent.startsWith('DeepSeek')).getAttribute('aria-label'),
+                pills: [...document.querySelectorAll('.new-pill')].map(p => [p.closest('.bay, .lane-panel').querySelector('h2, h3').textContent, p.textContent]),
+                fresh: document.querySelectorAll('.fresh').length});
         """)
         self.assertTrue(r["bay"].startswith("Qwen4"), r["bay"])
         self.assertEqual((r["bayFresh"], r["bayPill"]), (True, "New"))
         self.assertTrue(r["aria"].startswith("Qwen4 35B-A3B, new: "), r["aria"])
         self.assertEqual((r["card"], r["cardFresh"], r["cardPill"]), ("Qwen4 35B-A3B", True, "New"))
-        self.assertEqual((r["pills"], r["fresh"]), (2, 2), "the pill and the art are the new lane's alone")
+        self.assertTrue(r["ariaDs"].startswith("DeepSeek V4.1 Flash 1214, new, beta: "), r["ariaDs"])
+        # New on Qwen4 35B-A3B; New and Beta on DeepSeek V4.1 Flash 1214; in Now, then in Lanes; the art is Qwen4's alone
+        mine = [["Qwen4 35B-A3B", "New"], ["DeepSeek V4.1 Flash 1214", "New"], ["DeepSeek V4.1 Flash 1214", "Beta"]]
+        self.assertEqual(r["pills"], mine + mine)
+        self.assertEqual(r["fresh"], 2, "the art is the Qwen4 lane's alone")
 
     def test_its_art_is_the_crystal_one_made_for_qwen4(self):
         ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -3236,11 +3247,11 @@ class EachLaneWearsItsMakersMark(unittest.TestCase):
                 hidden: [...document.querySelectorAll('#rack .mark, #lanes-list .mark')].map(m => m.getAttribute('aria-hidden')),
                 none, flash, video});
         """)
-        lanes = ["qwen.svg", "qwen.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg", "qwen.svg", "ornith.svg",
-                 "nvidia.svg", "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "blackfrost.svg", "deepseek.svg", "qwen.svg", "minimax.svg",
+        lanes = ["qwen.svg", "qwen.svg", "deepseek.svg", "blackfrost.svg", "nvidia.svg", "qwen.svg", "unsloth.svg", "thinkingmachines.svg",
+                 "qwen.svg", "ornith.svg", "nvidia.svg", "alephalpha.svg", "nvidia.svg", "liquid.svg", "liquid.svg", "qwen.svg", "minimax.svg",
                  "minimax.svg", "nvidia.svg", "perplexity.svg", "mistral.svg", "ovis.svg"]   # Qwen4 35B-A3B, Qwen4 35B-A3B FP8,
-        # Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini, the 27B, Ornith, Super VL, Kolibri, Bolt, Liquid AI's LFM2.5 and
-        # LFM3, Blackfrost AI's Cyber-Frost 35B FP8, DeepSeek V4.1 Flash 1214 (beta), the two image lanes (Qwen-Image 2.1, MiniMax-H3-Image), video, NVIDIA's
+        # DeepSeek V4.1 Flash 1214 (beta), Blackfrost AI's Cyber-Frost 35B FP8, Flash FP4-Local, flash, Unsloth GGUF, Inkling 2 Mini,
+        # the 27B, Ornith, Super VL, Kolibri, Bolt, Liquid AI's LFM2.5 and LFM3, the two image lanes (Qwen-Image 2.1, MiniMax-H3-Image), video, NVIDIA's
         # speech recognizer (NVIDIA Nemotron Transcribe), Perplexity's embeddings model and Mistral's (both on the CPU), OvisOCR3
         self.assertEqual(r["bays"], lanes)
         self.assertEqual(r["cards"], lanes)
