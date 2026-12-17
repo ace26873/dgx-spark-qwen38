@@ -7,8 +7,8 @@ Everything runs in throwaway folders: the installer as written, in a clone of th
 the test's (forty ranges of a few bytes, the model their concatenation) and whose fetch copies from a folder of the
 test's, with a home, a units' folder and a memory of its own, and tools of the test's on PATH (docker, sudo, systemctl
 and curl that write what they are asked in a log and change nothing; findmnt and lsblk that say what disk a path is on
-when a test asks, and nothing otherwise). No real docker, no network, no GPU, no systemd, no sudo, no disk of the
-machine read."""
+when a test asks, and nothing otherwise; df that says 900 GiB free unless a test says less). No real docker, no network,
+no GPU, no systemd, no sudo, and neither the kind nor the room of the machine's disk read."""
 import base64
 import hashlib
 import importlib.util
@@ -108,11 +108,15 @@ class Sandbox:
             (self.bin / tool).write_text(LOGGED.format(tool=tool) + "exit 1\n")
         for tool in ("docker", "sudo", "systemctl", "curl"):
             (self.bin / tool).chmod(0o755)
-        # what disk a path is on is the test's to say, never the machine's: on a runner whose /tmp reads rotational
-        # (GitHub's), every fetch was refused (found by its CI on the pull request, 2026-12-17). Saying nothing is a
-        # disk the installer cannot tell, which it takes as fast; a test of a slow disk writes its own
+        # what disk a path is on, and its room, are the test's to say, never the machine's: on a runner whose /tmp reads
+        # rotational (GitHub's), every fetch was refused (found by its CI on the pull request, 2026-12-17), and under a
+        # /tmp of less than 19 GiB free (a tmpfs) every fetch was refused for its room (found in review, the same day).
+        # findmnt and lsblk saying nothing is a disk the installer cannot tell, which it takes as fast; df says 900 GiB
+        # free. A test of a slow disk or of too little room writes its own
         for tool in ("findmnt", "lsblk"):
             (self.bin / tool).write_text("#!/bin/bash\nexit 1\n")
+        (self.bin / "df").write_text('#!/bin/bash\necho Avail\necho "  900G"\n')
+        for tool in ("findmnt", "lsblk", "df"):
             (self.bin / tool).chmod(0o755)
         (self.t / "meminfo").write_text(f"MemTotal:       {int(mem_gib * 1048576)} kB\n"
                                         f"MemAvailable:   {int(mem_gib * 1048576) - 4000000} kB\n")
@@ -322,6 +326,27 @@ class TheFiles(unittest.TestCase):
         self.assertIn("the Engram tables are (or would be written) on a usb disk", out)
         self.assertFalse((box.cfg / "deepseek-v41-slow-disk").exists())
         self.assertNotEqual(box.run("--fetch")[0], 0)
+
+    def test_the_engram_on_an_internal_disk_is_taken_and_on_a_rotational_one_refused(self):
+        """What disk the tables go to is read from its transport and whether it spins: an internal NVMe disk, the box's,
+        takes them, and a rotational one is refused as a USB one is. Each branch is played by a test of its own: they were
+        played before by whatever disk the suite ran on, the box's NVMe here and a rotational one on GitHub's runners
+        (found in review, 2026-12-17)."""
+        for tran, rota, refused in (("nvme", "0", ""), ("sata", "1", "rotational")):
+            with self.subTest(tran=tran, rota=rota):
+                box = Sandbox(self, small=True)
+                (box.bin / "findmnt").write_text("#!/bin/bash\necho /dev/nvme0n1p2\n")
+                (box.bin / "lsblk").write_text('#!/bin/bash\ncase "$*" in\n  "-no PKNAME /dev/nvme0n1p2") echo nvme0n1 ;;\n'
+                                               f'  "-dno TRAN /dev/nvme0n1") echo {tran} ;;\n'
+                                               f'  "-dno ROTA /dev/nvme0n1") echo {rota} ;;\nesac\n')
+                rc, out = box.run("--fetch")
+                if refused:
+                    self.assertNotEqual(rc, 0)
+                    self.assertIn(f"the Engram tables are (or would be written) on a {refused} disk", out)
+                    self.assertEqual(box.fetched(), [])
+                else:
+                    self.assertEqual(rc, 0, out)
+                    self.assertEqual((box.ds / BASE).read_bytes(), box.served)
 
     def test_a_seccomp_profile_that_does_not_come_as_pinned_is_not_used(self):
         box = Sandbox(self, small=True, seccomp=False)
