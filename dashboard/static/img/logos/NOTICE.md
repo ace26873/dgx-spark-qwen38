@@ -48,6 +48,7 @@ Thinking Machines one, for the Cyber-Frost 35B FP8 lane. Lobe Icons has no Black
 repository ships (ASSETS/BLACKFROST-AI-BANNER.png at the lane's pinned revision) is no mark. The name belongs to its owner,
 and the cockpit shows it only to say which model the lane runs.
 
-`deepseek.svg` is no maker's mark either: a plain badge of DeepSeek's initials, DS, drawn for the cockpit like the Thinking
-Machines one, for the DeepSeek V4.1 Flash 1214 lane (beta). No file of a mark was fetched for it: the badge is drawn here.
-The name belongs to its owner, and the cockpit shows it only to say which model the lane runs.
+`deepseek.svg` is the same set's colour DeepSeek icon, its blue whale (`icons/deepseek-color.svg` of 1.107.0, sha256
+deba5f98a5c1796e20fcac3149bcd7eb8a32f0bdd04d048819400b1f28bd1439 as published), the same three attributes removed, for the
+DeepSeek V4.1 Flash 1214 lane (beta). It replaces the plain badge of DeepSeek's initials, DS, that the cockpit drew for the
+lane in v1.69.0. The mark belongs to DeepSeek, and the cockpit shows it only to say which model the lane runs.

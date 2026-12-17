@@ -109,8 +109,8 @@ function bay(unit){
   const foot = el('div', 'foot'); const act = el('span', 'act'); const note = el('span', 'faint'); note.style.fontSize = '12px';
   foot.append(note, act);
   root.append(top, h, kind, desc, boot, line, foot); root.title = LANE_META[unit].desc;
-  // the newest lane says so in a pill at its top right, beside its name (NEW_LANES)
-  if (NEW_LANES.has(unit)) root.append(newPill());
+  // a new lane says so in pills at its top right, beside its name (NEW_LANES, BETA_LANES)
+  const pills = lanePills(unit); if (pills) root.append(pills);
   b = {root, state, h, kind, desc, boot, line, act, note, sig: ''};
   root.addEventListener('click', () => {
     const e = engines()[unit];
@@ -127,7 +127,9 @@ function renderRack(){
     const here = seated(unit);
     const st = e ? e.state : 'absent';
     b.root.className = 'bay' + (here && (st === 'ready' || st === 'degraded') ? ' seated' : '') + (TRANSITIONAL.has(st) || st === 'stopping' ? ' booting' : '')
-      + (st === 'failed' || st === 'wedged' || st === 'orphan' ? ' broken' : '') + (!has ? ' absent' : '') + (NEW_LANES.has(unit) ? ' fresh' : '');
+      + (st === 'failed' || st === 'wedged' || st === 'orphan' ? ' broken' : '') + (!has ? ' absent' : '') + (ART_LANES.has(unit) ? ' fresh' : '')
+      // room at the name's end for the pills in the top right corner: one, or New and Beta
+      + (NEW_LANES.has(unit) && BETA_LANES.has(unit) ? ' pills-2' : NEW_LANES.has(unit) || BETA_LANES.has(unit) ? ' pills-1' : '');
     cap(b.state, !has ? 'not installed' : stateLabel(e), !has ? '' : startKind(e) || stateKind(st), !has ? false : stateLive(st));
     const t = laneTarget(unit);
     // its version's official name once the lane says which it loads, the lane's own title before:
@@ -163,34 +165,46 @@ function renderRack(){
     // the view's name as the button says it: "Open the agent", "Open transcription"
     const viewOpen = v => ({agent: 'the agent', transcribe: 'transcription'})[v] || v;
     setText(b.act, !has ? 'Not installed' : here ? (st === 'ready' || st === 'degraded' ? (LANE_META[unit].view === 'lanes' ? 'Details' : `Open ${viewOpen(LANE_META[unit].view)}`) : 'Details') : 'Load this lane');
-    b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.`);
+    b.root.setAttribute('aria-label', `${LANE_META[unit].title}${NEW_LANES.has(unit) ? ', new' : ''}${BETA_LANES.has(unit) ? ', beta' : ''}: ${!has ? 'not installed' : stateLabel(e)}. ${b.act.textContent}.`);
   });
-  soonBay();
+  soonBays();
 }
-// A lane to come (2026-10-25): Qwen named a Qwen4 27B at Apsara (22/09) with no date and has not
-// published its weights. Its card opened the rack (2026-11-06); since the Qwen4 35B-A3B lane came it follows
-// that lane, which opens the rack (2026-12-04), says no more than that, and loads nothing; the release that serves it replaces this card with its lane.
-const SOON = {title: 'Qwen4 27B', kind: 'Text, not released yet',
-              desc: "Qwen's next 27B. It arrives here as a lane, measured on this box, the day Qwen publishes its weights.",
-              note: 'announced by Qwen, no date yet', toast: 'Qwen4 27B is not released yet. It comes in an update.'};
-let SOON_BAY = null;
-function soonBay(){
-  if (!SOON_BAY){
-    const root = el('button', 'bay soon'); root.type = 'button';
-    const top = el('div', 'top'); const state = el('span', 'cap');
-    top.append(makerMark(U27), state); cap(state, 'coming soon', '', false);
-    const foot = el('div', 'foot'); const note = el('span', 'faint', SOON.note); note.style.fontSize = '12px';
-    // an action of the same make, unseen and unread, gives the foot its neighbours' height: without it the
-    // card's rule sat 13.5 px under theirs (measured on the branch cockpit, 2026-10-25)
-    const room = el('span', 'act', 'Load this lane'); room.style.visibility = 'hidden'; room.setAttribute('aria-hidden', 'true');
-    foot.append(note, room);
-    root.append(top, el('h3', null, SOON.title), el('p', 'kind', SOON.kind), el('p', 'desc', SOON.desc), foot);
-    root.setAttribute('aria-label', `${SOON.title}: coming soon, not released yet.`);
-    root.addEventListener('click', () => toast(SOON.toast, '', 6000));
-    SOON_BAY = root;
-  }
+// Lanes to come (2026-10-25): cards right after the rack's first bay that say no more than that and load nothing; the
+// release that serves one replaces its card with its lane. Qwen named a Qwen4 27B at Apsara (22/09) with no date and has
+// not published its weights: its card opened the rack (2026-11-06), and follows the Qwen4 35B-A3B lane since that lane
+// came (2026-12-04). Mistral AI published NemoChonk-Nano-95B-A7B-Preview (2026-12-17), which this project brings to the
+// GB10: its card follows Qwen4 27B's, with Mistral's mark and none of Qwen's art (`art`, the art behind .bay.soon).
+const SOONS = [
+  {maker: 'qwen', art: true, title: 'Qwen4 27B', kind: 'Text, not released yet',
+   desc: "Qwen's next 27B. It arrives here as a lane, measured on this box, the day Qwen publishes its weights.",
+   note: 'announced by Qwen, no date yet', said: 'coming soon, not released yet',
+   toast: 'Qwen4 27B is not released yet. It comes in an update.'},
+  {maker: 'mistral', art: false, title: 'NemoChonk-Nano-95B-A7B-Preview', kind: 'Text and images, not in Alzeo yet',
+   desc: "Mistral AI's preview, pretrained with NVIDIA: a mixture of experts, 95B with 7B active. It arrives here as a lane, measured on this box, once it runs on the GB10.",
+   note: 'published by Mistral AI, no date here yet', said: 'coming soon, not in Alzeo yet',
+   toast: 'NemoChonk-Nano-95B-A7B-Preview is not in Alzeo yet. It comes in an update.'},
+];
+const SOON_BAYS = [];
+function soonBay(s){
+  const root = el('button', 'bay soon' + (s.art ? '' : ' plain')); root.type = 'button';
+  const top = el('div', 'top'); const state = el('span', 'cap');
+  top.append(markOf(s.maker), state); cap(state, 'coming soon', '', false);
+  const foot = el('div', 'foot'); const note = el('span', 'faint', s.note); note.style.fontSize = '12px';
+  // an action of the same make, unseen and unread, gives the foot its neighbours' height: without it the
+  // card's rule sat 13.5 px under theirs (measured on the branch cockpit, 2026-10-25)
+  const room = el('span', 'act', 'Load this lane'); room.style.visibility = 'hidden'; room.setAttribute('aria-hidden', 'true');
+  foot.append(note, room);
+  root.append(top, el('h3', null, s.title), el('p', 'kind', s.kind), el('p', 'desc', s.desc), foot);
+  root.setAttribute('aria-label', `${s.title}: ${s.said}.`);
+  root.addEventListener('click', () => toast(s.toast, '', 6000));
+  return root;
+}
+function soonBays(){
+  if (!SOON_BAYS.length) SOONS.forEach(s => SOON_BAYS.push(soonBay(s)));
   const first = BAYS.get(LANE_UNITS[0]), rack = $('rack');
-  if (first && first.root.nextSibling !== SOON_BAY) rack.insertBefore(SOON_BAY, first.root.nextSibling);
+  if (!first) return;
+  let after = first.root;
+  SOON_BAYS.forEach(b => { if (after.nextSibling !== b) rack.insertBefore(b, after.nextSibling); after = b; });
 }
 
 // ── the spine's serving capsule, and its line of light ────────────────────────

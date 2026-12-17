@@ -115,25 +115,39 @@ const U27 = 'qwen38-sglang.service', UFLASH = 'qwen38-flash.service', IMAGE_UNIT
       PROXY_UNIT = 'qwen38-keepalive.service', AGENT_UNIT = 'opencode-web.service',
       // the speech lane, on the CPU beside whichever lane serves: none of LANE_UNITS, which take the GPU in turn (v1.58)
       SPEECH_UNIT = 'qwen38-speech.service';
-// the order of the Now view's rack and the Lanes view's cards: the newest lane first, Qwen4 35B-A3B, with a pill that says New
-// (NEW_LANES; 2026-12-04: « tout en haut »), better than the 27B and Flash-Next's equal by its maker's own comparisons;
-// then the text lanes from the most capable model to the least (2026-11-30), roughly: Flash-Next's three builds, Inkling 2 Mini (the 27B's equal by its card), the 27B, Ornith, Super VL,
+// the order of the Now view's rack and the Lanes view's cards: the newest lanes first. Qwen4 35B-A3B, with a pill that says
+// New (NEW_LANES; 2026-12-04: « tout en haut »), better than the 27B and Flash-Next's equal by its maker's own comparisons,
+// and Qwen4 35B-A3B FP8 beside it, the same model on TensorFold (v1.65.0); then, beside them (2026-12-17), the DeepSeek
+// V4.1 Flash 1214 lane (v1.69.0), New and Beta, which takes the box alone and is no box's default, and Cyber-Frost 35B FP8,
+// a variant of Qwen4 whose refusals its authors reduced; then the text lanes from the most capable model to the least
+// (2026-11-30), roughly: Flash-Next's three builds, Inkling 2 Mini (the 27B's equal by its card), the 27B, Ornith, Super VL,
 // Kolibri, Bolt, and Liquid AI's two small ones; then the images, the video and the speech recognizer,
 // and the two embeddings lanes, on the CPU beside every one of them (v1.60), and the OvisOCR3 lane, beside them on the GPU (v1.62), last.
-// The two TensorFold lanes (v1.65.0): Qwen4 35B-A3B FP8 beside the Qwen4 35B-A3B lane, the same model, and Cyber-Frost 35B
-// FP8, a variant whose refusals its authors reduced, last of the text lanes but the DeepSeek V4.1 Flash 1214 lane (beta), which
-// takes the box alone and is no box's default
-const LANE_UNITS = [QWEN4_35B_UNIT, QWEN4_35B_FP8_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, CYBER_FROST_35B_UNIT, DEEPSEEK_V41_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
+const LANE_UNITS = [QWEN4_35B_UNIT, QWEN4_35B_FP8_UNIT, DEEPSEEK_V41_UNIT, CYBER_FROST_35B_UNIT, FLASH_LOCAL_UNIT, UFLASH, FLASH_UNSLOTH_UNIT, INKLING_UNIT, U27, ORNITH_UNIT, NEMOTRON_SUPER_UNIT, KOLIBRI_UNIT, NEMOTRON_UNIT, LFM25_UNIT, LFM3_UNIT, IMAGE_UNIT, IMAGE_H3_UNIT, VIDEO_UNIT, TRANSCRIBE_UNIT, EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT];
 // Among them, the lanes beside every lane, on the CPU (and the OvisOCR3 lane on the GPU, with a share of its own): a card and a bay like the others, never the lane that serves nor
 // the boot lane, which are the GPU's turn. Taken for them, the embeddings lane running alone was what "served" (a Load
 // of the 27B stopped it first, the text actions read a text engine ready on a closed :30000) and, enabled at boot,
 // the lane the box boots (code review of v1.60.0)
 const BESIDE_UNITS = new Set([EMBED_UNIT, CLIPSTRAL_UNIT, OCR_UNIT]);
-// the lanes a release has just brought: first in the rack and in Lanes, a pill that says New, and the crystal art the
-// reference box made for Qwen4 (img/qwen4-27b.webp, its making in img/NOTICE.md) behind the bay; a later release takes
+// the lanes a release has just brought: at the top of the rack and of Lanes, a pill that says New; a later release takes
 // a lane out of it (2026-12-04)
-const NEW_LANES = new Set([QWEN4_35B_UNIT]);
+const NEW_LANES = new Set([QWEN4_35B_UNIT, DEEPSEEK_V41_UNIT]);
+// the crystal art the reference box made for Qwen4 (img/qwen4-27b.webp, its making in img/NOTICE.md), behind Qwen4's card
+// alone: it is Qwen's mark, and a New pill alone does not bring it
+const ART_LANES = new Set([QWEN4_35B_UNIT]);
+// the lanes whose card says Beta in a pill after New (the DeepSeek V4.1 Flash 1214 lane, 2026-12-17); the other lanes
+// in beta say so at the head of their description
+const BETA_LANES = new Set([DEEPSEEK_V41_UNIT]);
 const newPill = () => el('span', 'new-pill', 'New');
+const betaPill = () => el('span', 'new-pill beta-pill', 'Beta');
+// a card's pills, New then Beta, in one box each view places; none for a lane that has neither
+function lanePills(unit){
+  if (!NEW_LANES.has(unit) && !BETA_LANES.has(unit)) return null;
+  const box = el('span', 'pills');
+  if (NEW_LANES.has(unit)) box.append(newPill());
+  if (BETA_LANES.has(unit)) box.append(betaPill());
+  return box;
+}
 // the image lanes, Qwen-Image 2.1 and MiniMax-H3-Image: one Image view addresses the one that serves (image.js, imgUnit)
 const isImageLane = u => u === IMAGE_UNIT || u === IMAGE_H3_UNIT;
 // the two Nemotron lanes, Bolt and Super VL: one vLLM image, the same routes and the same limits
@@ -207,10 +221,12 @@ const LANE_META = {
   [EMBED_UNIT]: {title: 'pplx-embed v1 0.6B', kind: 'Embeddings, on the CPU beside every lane', desc: 'Perplexity’s embeddings model (MIT), 0.6B in float32 with mean pooling, served by this project’s own server on the CPU on a port of its own: /v1/embeddings, 1024 dimensions, through the proxy with the box’s key or on that port on the box. It runs beside whichever lane serves and stops nothing.', view: 'lanes', lane: 'embeddings', maker: 'perplexity'},
   [CLIPSTRAL_UNIT]: {title: 'Mistral Multimodal Embed 1B', kind: 'Embeddings of texts and images, on the CPU beside the others', desc: 'Mistral’s Clipstral (Apache-2.0), 1.24B: texts and images in one space of 1024 dimensions, so that a text finds the images it describes. Served by this project’s own server on the CPU on a port of its own: /v1/embeddings in the shape of Mistral’s API, through the proxy with the box’s key and this model’s name, or on that port on the box. It stops nothing, and runs beside every lane but Flash-Next, Nemotron 3.5 Super VL and Kolibri-1 FP8, which leave the box too little memory.', view: 'lanes', lane: 'clipstral', maker: 'mistral'},
   [OCR_UNIT]: {title: 'OvisOCR3', kind: 'Documents read, on the GPU beside every lane', desc: 'ATH-MaaS’s OCR model (Apache-2.0), 0.8B built on Qwen3.5: PDFs, scans and photos read as text, tables and formulas, each block placed on its page, and fields read by name. Served by SGLang on the GPU with a share of the memory of its own, behind this project’s front on port 30032: the OCR view, and /v1/ocr in Mistral’s shape through the proxy.', view: 'ocr', lane: 'ocr', maker: 'ovis'}};
-// a lane's maker's mark, as an image the stylesheet sizes (the marks belong to their owners, img/logos/NOTICE.md)
-function makerMark(unit, cls = 'mark'){
+// a lane's maker's mark, as an image the stylesheet sizes (the marks belong to their owners, img/logos/NOTICE.md);
+// markOf names the maker itself, for a card of a lane to come, which has no unit
+function makerMark(unit, cls = 'mark'){ return markOf(LANE_META[unit].maker, cls); }
+function markOf(maker, cls = 'mark'){
   const box = el('span', cls); box.setAttribute('aria-hidden', 'true');
-  const img = el('img'); img.src = `/static/img/logos/${LANE_META[unit].maker}.svg`; img.alt = ''; img.decoding = 'async';
+  const img = el('img'); img.src = `/static/img/logos/${maker}.svg`; img.alt = ''; img.decoding = 'async';
   box.append(img); return box;
 }
 // How long each lane takes to answer after a start, before the box has seen one of its

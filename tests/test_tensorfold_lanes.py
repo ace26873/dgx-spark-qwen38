@@ -439,10 +439,11 @@ class NeverTheDefault(unittest.TestCase):
         reg = load("lane_registry_for_tensorfold", REPO / "lanes/lane_registry.py")
         text = [lane for lane, f in reg.LANES.items() if f["kind"] == "text"]
         self.assertEqual(text[-2:], ["cyber-frost-35b", "deepseek-v41"])
+        # the cockpit shows it at the top, beside the two Qwen4 lanes after the DeepSeek lane (2026-12-17,
+        # test_cockpit_top_of_rack), however the registry names it
         js = (REPO / "dashboard/static/js/base.js").read_text()
         units = re.search(r"^const LANE_UNITS = \[([^\]]*)\]", js, re.M).group(1).split(", ")
-        i = units.index("CYBER_FROST_35B_UNIT")
-        self.assertEqual(units[i + 1:i + 3], ["DEEPSEEK_V41_UNIT", "IMAGE_UNIT"])
+        self.assertEqual(units[2:4], ["DEEPSEEK_V41_UNIT", "CYBER_FROST_35B_UNIT"])
         oc = load("oc_tensorfold_for_test", REPO / "clients/oc-tensorfold.py")
         self.assertEqual(list(oc.LANES)[-1], "cyber-frost-35b")
 

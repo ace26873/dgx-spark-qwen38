@@ -12,8 +12,9 @@ function laneCard(unit){
   const root = el('section', 'panel lane-panel'); root.dataset.src = 'lifecycle,units'; root.dataset.kind = laneSort(unit);
   const head = el('header'); const h = el('h2'); const state = el('span', 'cap');
   const who = el('div', 'who'), names = el('div', 'names'), kind = el('p', 'kind'); names.append(h, kind); who.append(makerMark(unit), names); head.append(who, state);
-  // the newest lane: its pill beside its name and the crystal art behind its card (NEW_LANES)
-  if (NEW_LANES.has(unit)){ root.classList.add('fresh'); who.append(newPill()); }
+  // a new lane: its pills beside its name (NEW_LANES, BETA_LANES); Qwen4's crystal art behind its card (ART_LANES)
+  if (ART_LANES.has(unit)) root.classList.add('fresh');
+  const pills = lanePills(unit); if (pills) who.append(pills);
   const grid = el('div', 'lane-body');
   const left = el('div', 'lane-left'), slot = el('div', 'lane-slot');
   const desc = el('p', 'muted desc');
