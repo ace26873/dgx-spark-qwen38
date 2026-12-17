@@ -66,6 +66,7 @@ class FakeEngine(http.server.BaseHTTPRequestHandler):
     seen_rid_header = []
     drained = []         # requests the engine could write to the very end
     conns = {}           # rid -> the connection its answer goes out on
+    writing = 0          # answers the engine is still writing, a test's own or one it abandoned
     honour = True        # SGLANG_ENABLE_REQUEST_HEADER_OVERRIDES, off by default upstream
     lock = threading.Lock()
 
@@ -107,6 +108,8 @@ class FakeEngine(http.server.BaseHTTPRequestHandler):
     def _write_events(self, rid, ids, prefill=0.0, count=6):
         """Write SSE events until the reader goes away; report which happened. The state
         was registered by _register, before the headers."""
+        with self.lock:
+            FakeEngine.writing += 1
         try:
             if prefill:
                 time.sleep(prefill)
@@ -124,6 +127,7 @@ class FakeEngine(http.server.BaseHTTPRequestHandler):
         finally:
             with self.lock:
                 FakeEngine.live.pop(rid, None)     # _discard_pending_req_states
+                FakeEngine.writing -= 1
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -207,10 +211,20 @@ class Abort(unittest.TestCase):
         cls.proxy.shutdown()
         cls.engine.shutdown()
 
-    def setUp(self):
+    def _settle(self):
+        """Every answer the engine began is over before its lists are read afresh. Under load, its
+        [DONE] was read by its client before the engine noted it drained, after that client had
+        cleared them: the next request's wait ended on it, before that request's abort came, and
+        the test after it read that abort as its own (tests-touches, 2026-12-17, once; a pause of
+        20 to 80 ms between the [DONE] and its note did it again, about one run in two)."""
+        self._wait(lambda: FakeEngine.writing == 0, timeout=10)
         with FakeEngine.lock:
             FakeEngine.live.clear(); FakeEngine.aborted.clear(); FakeEngine.ignored.clear()
             FakeEngine.seen_rid_header.clear(); FakeEngine.drained.clear(); FakeEngine.conns.clear()
+
+    def setUp(self):
+        self._settle()
+        with FakeEngine.lock:
             FakeEngine.honour = True
         # what the engine does with the header is learned, never assumed: each test
         # starts from "not known yet", the way the proxy starts.
@@ -231,9 +245,7 @@ class Abort(unittest.TestCase):
                 break
             got += c
         s.close()
-        with FakeEngine.lock:
-            FakeEngine.live.clear(); FakeEngine.aborted.clear(); FakeEngine.ignored.clear()
-            FakeEngine.seen_rid_header.clear(); FakeEngine.drained.clear(); FakeEngine.conns.clear()
+        self._settle()
 
     def _serving_unit(self, argv):
         """The lane's unit, active, its ExecStart running argv (no answer from the engine yet)."""
