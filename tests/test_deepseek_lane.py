@@ -7,7 +7,8 @@ Everything runs in throwaway folders: the installer as written, in a clone of th
 the test's (forty ranges of a few bytes, the model their concatenation) and whose fetch copies from a folder of the
 test's, with a home, a units' folder and a memory of its own, and tools of the test's on PATH (docker, sudo, systemctl
 and curl that write what they are asked in a log and change nothing; findmnt and lsblk that say what disk a path is on
-when a test asks). No real docker, no network, no GPU, no systemd, no sudo."""
+when a test asks, and nothing otherwise). No real docker, no network, no GPU, no systemd, no sudo, no disk of the
+machine read."""
 import base64
 import hashlib
 import importlib.util
@@ -106,6 +107,12 @@ class Sandbox:
         for tool in ("sudo", "systemctl", "curl"):
             (self.bin / tool).write_text(LOGGED.format(tool=tool) + "exit 1\n")
         for tool in ("docker", "sudo", "systemctl", "curl"):
+            (self.bin / tool).chmod(0o755)
+        # what disk a path is on is the test's to say, never the machine's: on a runner whose /tmp reads rotational
+        # (GitHub's), every fetch was refused (found by its CI on the pull request, 2026-12-17). Saying nothing is a
+        # disk the installer cannot tell, which it takes as fast; a test of a slow disk writes its own
+        for tool in ("findmnt", "lsblk"):
+            (self.bin / tool).write_text("#!/bin/bash\nexit 1\n")
             (self.bin / tool).chmod(0o755)
         (self.t / "meminfo").write_text(f"MemTotal:       {int(mem_gib * 1048576)} kB\n"
                                         f"MemAvailable:   {int(mem_gib * 1048576) - 4000000} kB\n")

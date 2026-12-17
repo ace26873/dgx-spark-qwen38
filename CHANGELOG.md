@@ -145,7 +145,10 @@ loaded by the cockpit:
   engine on a loaded box (the full run of the changed tests before this release failed on it once): the engine noted an
   answer drained after its client had read its end and cleared what the test reads, and the next request's wait ended on
   that note before its own abort came. Each test now waits for every answer the engine began to end; a pause of 20 to 80
-  ms put in the engine failed it in 3 runs of 6 before, and in none of 9 after.
+  ms put in the engine failed it in 3 runs of 6 before, and in none of 9 after. The lane's tests say what disk a path is
+  on themselves, and nothing by default: they read the machine's own before, and GitHub's CI on the pull request, whose
+  `/tmp` reads rotational, had the installer refuse 24 of them for the Engram tables' disk; with `/tmp` on a USB disk of
+  the reference box, 24 of 85 failed before, none after.
 
 What an update does: the proxy restarts on v6.73, as at every update; the units of the other lanes are rewritten with
 the new one among those they conflict with (and the three lanes beside every lane with their refusal), each serving lane
